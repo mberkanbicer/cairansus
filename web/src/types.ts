@@ -195,6 +195,7 @@ export interface SessionSummary {
   current_round: number
   team: AgentPersona[]
   allowed_extra_dirs?: string[]
+  language?: string
   created_at: string
   updated_at: string
 }

@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     current_round INTEGER NOT NULL,
     team_json TEXT NOT NULL,
     allowed_extra_dirs_json TEXT NOT NULL DEFAULT '[]',
+    language TEXT NOT NULL DEFAULT 'tr',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -106,6 +107,7 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id, kind);
 def _row_to_session(row: aiosqlite.Row) -> dict[str, Any]:
     keys = row.keys()
     extra_raw = row["allowed_extra_dirs_json"] if "allowed_extra_dirs_json" in keys else "[]"
+    lang_val = row["language"] if "language" in keys and row["language"] else "tr"
     return {
         "id": row["id"],
         "title": row["title"],
@@ -117,6 +119,7 @@ def _row_to_session(row: aiosqlite.Row) -> dict[str, Any]:
         "current_round": row["current_round"],
         "team": json.loads(row["team_json"]),
         "allowed_extra_dirs": json.loads(extra_raw or "[]"),
+        "language": str(lang_val),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -189,6 +192,10 @@ class BlackboardDB:
                 await conn.execute(
                     "ALTER TABLE sessions ADD COLUMN allowed_extra_dirs_json TEXT NOT NULL DEFAULT '[]'"
                 )
+            if "language" not in sess_cols:
+                await conn.execute(
+                    "ALTER TABLE sessions ADD COLUMN language TEXT NOT NULL DEFAULT 'tr'"
+                )
             # Recover any zombie running sessions left behind by an abrupt server stop.
             await conn.execute(
                 """
@@ -211,12 +218,14 @@ class BlackboardDB:
         max_rounds: int = 3,
         team: list[AgentPersona] | None = None,
         allowed_extra_dirs: list[str] | None = None,
+        language: str = "tr",
     ) -> dict[str, Any]:
         session_id = uuid.uuid4().hex[:12]
         now = _utc_now()
         team_list = team if team is not None else DEFAULT_TEAM
         team_json = json.dumps([p.model_dump() for p in team_list], ensure_ascii=False)
         extra_json = json.dumps(list(allowed_extra_dirs or []), ensure_ascii=False)
+        lang_code = (language or "tr").strip().lower() or "tr"
 
         conn = await self._connect()
         try:
@@ -224,9 +233,9 @@ class BlackboardDB:
                 """
                 INSERT INTO sessions (
                     id, title, target_dir, task, max_rounds, phase, status,
-                    current_round, team_json, allowed_extra_dirs_json, created_at, updated_at
+                    current_round, team_json, allowed_extra_dirs_json, language, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -239,6 +248,7 @@ class BlackboardDB:
                     0,
                     team_json,
                     extra_json,
+                    lang_code,
                     now,
                     now,
                 ),

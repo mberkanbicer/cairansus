@@ -127,6 +127,7 @@ interface TopBarProps {
     task: string
     max_rounds: number
     allowed_extra_dirs?: string[]
+    language?: string
   }) => Promise<void>
   openNewSignal?: number
   openTeamSignal?: number
@@ -220,19 +221,23 @@ export function TopBar({
       .getRecentFolders()
       .then((res) => setRecentFolders(res.folders))
       .catch(() => {})
-    if (auditProfiles.length > 0) return
     api
-      .getAuditProfiles()
+      .getAuditProfiles(locale)
       .then((res) => {
         setAuditProfiles(res.profiles)
-        const def = res.profiles.find((p) => p.id === 'full_deep_audit')
-        if (def && def.task) {
-          setTask(def.task)
-          setSelectedProfileId(def.id)
+        const activeProf = res.profiles.find((p) => p.id === selectedProfileId)
+        if (activeProf && activeProf.id !== 'custom' && activeProf.task) {
+          setTask(activeProf.task)
+        } else if (selectedProfileId !== 'custom') {
+          const def = res.profiles.find((p) => p.id === 'full_deep_audit')
+          if (def && def.task) {
+            setTask(def.task)
+            setSelectedProfileId(def.id)
+          }
         }
       })
       .catch(() => {})
-  }, [showNewModal, auditProfiles.length])
+  }, [showNewModal, locale, selectedProfileId])
 
   const handlePickFolder = async () => {
     setPickingFolder(true)
@@ -443,6 +448,7 @@ export function TopBar({
         task: task.trim(),
         max_rounds: maxRounds,
         allowed_extra_dirs: extraDirs,
+        language: locale,
       })
       setShowNewModal(false)
       setTitle('')

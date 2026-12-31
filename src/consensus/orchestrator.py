@@ -962,7 +962,7 @@ class ConsensusOrchestrator:
                     phase="analysis",
                     round_number=round_number,
                     round_type="revision",
-                    system_prompt=build_revision_system_prompt(persona.codename),
+                    system_prompt=build_revision_system_prompt(persona.codename, str(session.get("language") or "tr")),
                     user_prompt=build_revision_user_prompt(
                         str(target_dir),
                         session["task"],
@@ -986,7 +986,7 @@ class ConsensusOrchestrator:
                     phase="planning",
                     round_number=round_number,
                     round_type="plan_revision",
-                    system_prompt=build_plan_revision_system_prompt(persona.codename),
+                    system_prompt=build_plan_revision_system_prompt(persona.codename, str(session.get("language") or "tr")),
                     user_prompt=build_plan_revision_user_prompt(
                         str(target_dir),
                         session["task"],
@@ -1010,7 +1010,7 @@ class ConsensusOrchestrator:
                     phase="playbook",
                     round_number=round_number,
                     round_type="playbook_revision",
-                    system_prompt=build_playbook_revision_system_prompt(persona.codename),
+                    system_prompt=build_playbook_revision_system_prompt(persona.codename, str(session.get("language") or "tr")),
                     user_prompt=build_playbook_revision_user_prompt(
                         str(target_dir),
                         session["task"],
@@ -1062,7 +1062,7 @@ class ConsensusOrchestrator:
                         phase="analysis",
                         round_number=1,
                         round_type="blind_review",
-                        system_prompt=build_round1_system_prompt(persona.codename),
+                        system_prompt=build_round1_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_round1_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -1101,7 +1101,7 @@ class ConsensusOrchestrator:
                         phase="analysis",
                         round_number=2,
                         round_type="cross_critique",
-                        system_prompt=build_round2_system_prompt(persona.codename),
+                        system_prompt=build_round2_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_round2_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -1184,7 +1184,7 @@ class ConsensusOrchestrator:
                             phase="analysis",
                             round_number=2,
                             round_type="cross_critique",
-                            system_prompt=build_round2_system_prompt(persona.codename),
+                            system_prompt=build_round2_system_prompt(persona.codename, str(session.get("language") or "tr")),
                             user_prompt=build_round2_user_prompt(
                                 str(target_dir),
                                 session["task"],
@@ -1208,7 +1208,7 @@ class ConsensusOrchestrator:
                             phase="planning",
                             round_number=2,
                             round_type="plan_critique",
-                            system_prompt=build_plan_round2_system_prompt(persona.codename),
+                            system_prompt=build_plan_round2_system_prompt(persona.codename, str(session.get("language") or "tr")),
                             user_prompt=build_plan_round2_user_prompt(
                                 str(target_dir),
                                 session["task"],
@@ -1234,7 +1234,7 @@ class ConsensusOrchestrator:
                             phase="playbook",
                             round_number=2,
                             round_type="playbook_critique",
-                            system_prompt=build_playbook_round2_system_prompt(persona.codename),
+                            system_prompt=build_playbook_round2_system_prompt(persona.codename, str(session.get("language") or "tr")),
                             user_prompt=build_playbook_round2_user_prompt(
                                 str(target_dir),
                                 session["task"],
@@ -1505,7 +1505,7 @@ class ConsensusOrchestrator:
                         phase=phase,
                         round_number=round_number,
                         round_type=signoff_round_type,
-                        system_prompt=build_synthesis_signoff_system_prompt(peer.codename, kind),
+                        system_prompt=build_synthesis_signoff_system_prompt(peer.codename, kind, str(session.get("language") or "tr")),
                         user_prompt=build_synthesis_signoff_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -1587,7 +1587,7 @@ class ConsensusOrchestrator:
             round_number=int(session["current_round"]),
             start_summary="Ortak analiz raporu sentezleniyor...",
             ready_prefix="Rapor taslağı hazır",
-            system_prompt_builder=build_report_synthesis_system_prompt,
+            system_prompt_builder=lambda cn: build_report_synthesis_system_prompt(cn, str(session.get("language") or "tr")),
             user_prompt_builder=lambda rev_reqs: build_report_synthesis_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1642,7 +1642,7 @@ class ConsensusOrchestrator:
                         phase="planning",
                         round_number=1,
                         round_type="plan_blind",
-                        system_prompt=build_plan_round1_system_prompt(persona.codename),
+                        system_prompt=build_plan_round1_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_plan_round1_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -1680,7 +1680,7 @@ class ConsensusOrchestrator:
                         phase="planning",
                         round_number=2,
                         round_type="plan_critique",
-                        system_prompt=build_plan_round2_system_prompt(persona.codename),
+                        system_prompt=build_plan_round2_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_plan_round2_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -1758,7 +1758,7 @@ class ConsensusOrchestrator:
             round_number=int(session["current_round"]),
             start_summary="Uygulama planı sentezleniyor...",
             ready_prefix="Plan taslağı hazır",
-            system_prompt_builder=build_plan_synthesis_system_prompt,
+            system_prompt_builder=lambda cn: build_plan_synthesis_system_prompt(cn, str(session.get("language") or "tr")),
             user_prompt_builder=lambda rev_reqs: build_plan_synthesis_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1823,7 +1823,7 @@ class ConsensusOrchestrator:
 
         if round_type == "blind_review":
             prescan_summary = await asyncio.to_thread(prescan_repository, target_dir)
-            sys_prompt = build_round1_system_prompt(persona.codename)
+            sys_prompt = build_round1_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_round1_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1835,7 +1835,7 @@ class ConsensusOrchestrator:
             r1_neutral = _strip_provider_metadata(
                 [e for e in phase_entries if e["round_type"] == "blind_review" and e["success"]]
             )
-            sys_prompt = build_round2_system_prompt(persona.codename)
+            sys_prompt = build_round2_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_round2_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1845,7 +1845,7 @@ class ConsensusOrchestrator:
             schema = Round2Output
         elif round_type == "revision":
             own_map = self._latest_findings_by_agent(phase_entries)
-            sys_prompt = build_revision_system_prompt(persona.codename)
+            sys_prompt = build_revision_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_revision_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1860,7 +1860,7 @@ class ConsensusOrchestrator:
             report_art = await self.db.get_latest_artifact(session_id, "analysis_report")
             if not report_art:
                 raise ValueError("Missing analysis report artifact.")
-            sys_prompt = build_plan_round1_system_prompt(persona.codename)
+            sys_prompt = build_plan_round1_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_plan_round1_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1875,7 +1875,7 @@ class ConsensusOrchestrator:
             p1_neutral = _strip_provider_metadata(
                 [e for e in phase_entries if e["round_type"] == "plan_blind" and e["success"]]
             )
-            sys_prompt = build_plan_round2_system_prompt(persona.codename)
+            sys_prompt = build_plan_round2_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_plan_round2_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1886,7 +1886,7 @@ class ConsensusOrchestrator:
             schema = PlanRound2Output
         elif round_type == "plan_revision":
             own_map = self._latest_steps_by_agent(phase_entries)
-            sys_prompt = build_plan_revision_system_prompt(persona.codename)
+            sys_prompt = build_plan_revision_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_plan_revision_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1902,7 +1902,7 @@ class ConsensusOrchestrator:
             plan_art = await self.db.get_latest_artifact(session_id, "implementation_plan")
             if not report_art or not plan_art:
                 raise ValueError("Missing analysis report or implementation plan artifact.")
-            sys_prompt = build_playbook_round1_system_prompt(persona.codename)
+            sys_prompt = build_playbook_round1_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_playbook_round1_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1919,7 +1919,7 @@ class ConsensusOrchestrator:
             pb1_neutral = _strip_provider_metadata(
                 [e for e in phase_entries if e["round_type"] == "playbook_blind" and e["success"]]
             )
-            sys_prompt = build_playbook_round2_system_prompt(persona.codename)
+            sys_prompt = build_playbook_round2_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_playbook_round2_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1931,7 +1931,7 @@ class ConsensusOrchestrator:
             schema = PlaybookRound2Output
         elif round_type == "playbook_revision":
             own_pb = self._latest_playbook_by_agent(phase_entries)
-            sys_prompt = build_playbook_revision_system_prompt(persona.codename)
+            sys_prompt = build_playbook_revision_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_playbook_revision_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -1956,7 +1956,7 @@ class ConsensusOrchestrator:
                 for row in matrix["rows"]
                 if not all(row["stances"].get(cn, "PENDING") in positive for cn in team_codenames)
             ] or [{"topic_id": "ALL-REVIEW", "topic_title": "Hibrit sentez", "owner": "Team", "stances": {}}]
-            sys_prompt = build_disagreement_resolution_system_prompt(persona.codename)
+            sys_prompt = build_disagreement_resolution_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_disagreement_resolution_user_prompt(
                 str(target_dir),
                 session["task"],
@@ -2062,7 +2062,7 @@ class ConsensusOrchestrator:
                         phase=phase,
                         round_number=next_round,
                         round_type="disagreement_resolution",
-                        system_prompt=build_disagreement_resolution_system_prompt(persona.codename),
+                        system_prompt=build_disagreement_resolution_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_disagreement_resolution_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -2139,7 +2139,7 @@ class ConsensusOrchestrator:
                         phase="playbook",
                         round_number=1,
                         round_type="playbook_blind",
-                        system_prompt=build_playbook_round1_system_prompt(persona.codename),
+                        system_prompt=build_playbook_round1_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_playbook_round1_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -2178,7 +2178,7 @@ class ConsensusOrchestrator:
                         phase="playbook",
                         round_number=2,
                         round_type="playbook_critique",
-                        system_prompt=build_playbook_round2_system_prompt(persona.codename),
+                        system_prompt=build_playbook_round2_system_prompt(persona.codename, str(session.get("language") or "tr")),
                         user_prompt=build_playbook_round2_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -2258,7 +2258,7 @@ class ConsensusOrchestrator:
             round_number=int(session["current_round"]),
             start_summary="Proje kiti (task, checklist, teknoloji, kurallar & skiller) sentezleniyor...",
             ready_prefix="Proje kiti taslağı hazır",
-            system_prompt_builder=build_playbook_synthesis_system_prompt,
+            system_prompt_builder=lambda cn: build_playbook_synthesis_system_prompt(cn, str(session.get("language") or "tr")),
             user_prompt_builder=lambda rev_reqs: build_playbook_synthesis_user_prompt(
                 str(target_dir),
                 session["task"],

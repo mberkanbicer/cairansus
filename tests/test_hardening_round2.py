@@ -839,3 +839,63 @@ async def test_update_session_team_toggles_member_mid_session_without_losing_art
             assert d2["implementation_plan"] is not None
             plan_agents = {e["codename"] for e in d2["entries"] if e["phase"] == "planning"}
             assert plan_agents == {"Atlas", "Orion"}
+
+
+def test_audit_profiles_support_all_8_languages() -> None:
+    from consensus.audit_profiles import SUPPORTED_LANGS, get_audit_profiles
+
+    assert set(SUPPORTED_LANGS) == {"en", "tr", "fr", "de", "sv", "ru", "zh", "hi"}
+    for lang in SUPPORTED_LANGS:
+        profiles = get_audit_profiles(lang)
+        assert len(profiles) == 5
+        ids = {p["id"] for p in profiles}
+        assert ids == {
+            "full_deep_audit",
+            "placeholder_completeness",
+            "bug_root_cause",
+            "security_architecture",
+            "custom",
+        }
+        for p in profiles:
+            assert p["label"].strip()
+            assert p["description"].strip()
+            if p["id"] != "custom":
+                assert p["task"].strip()
+    # Unknown code falls back to English
+    assert get_audit_profiles("xx")[0]["label"] == get_audit_profiles("en")[0]["label"]
+
+
+async def test_prompts_and_session_api_enforce_selected_language(tmp_path: Path) -> None:
+    from consensus.prompts import LANGUAGE_NAMES, build_round1_system_prompt
+
+    for code, display_name in LANGUAGE_NAMES.items():
+        prompt = build_round1_system_prompt("Atlas", language=code)
+        assert display_name in prompt
+        assert "OUTPUT LANGUAGE:" in prompt
+        for banned in ("claude", "codex", "openai", "anthropic", "gemini", "antigravity", "chatgpt"):
+            assert banned not in prompt.lower()
+
+    app = create_app(
+        db_path=tmp_path / "lang.db",
+        provider_factory=lambda kind: MockProvider(kind),
+        web_dist_dir=tmp_path / "no_dist",
+    )
+    async with app.router.lifespan_context(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            de_profiles = await client.get("/api/audit-profiles?lang=de")
+            assert de_profiles.status_code == 200
+            assert "Vollständiges Audit" in de_profiles.json()["profiles"][0]["label"]
+
+            created = await client.post(
+                "/api/sessions",
+                json={
+                    "title": "Deutsch Audit",
+                    "target_dir": str(tmp_path),
+                    "task": "Audit code",
+                    "max_rounds": 3,
+                    "language": "de",
+                },
+            )
+            assert created.status_code == 201
+            assert created.json()["session"]["language"] == "de"

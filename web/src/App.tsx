@@ -292,6 +292,7 @@ export function App() {
     task: string
     max_rounds: number
     allowed_extra_dirs?: string[]
+    language?: string
   }) => {
     const res = await api.createSession({ ...data, team })
     await refreshSessions()

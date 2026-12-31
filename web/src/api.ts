@@ -82,8 +82,10 @@ export const api = {
   async discoverClis(): Promise<{ clis: DiscoveredCli[] }> {
     return handleResponse(await fetch('/api/providers/discover-clis'))
   },
-  async getAuditProfiles(): Promise<{ profiles: AuditProfile[] }> {
-    return handleResponse(await fetch('/api/audit-profiles'))
+  async getAuditProfiles(lang = 'tr'): Promise<{ profiles: AuditProfile[] }> {
+    return handleResponse(
+      await fetch(`/api/audit-profiles?lang=${encodeURIComponent(lang)}`)
+    )
   },
   async getSessionPrescan(id: string): Promise<{ prescan: PrescanSummary }> {
     return handleResponse(await fetch(`/api/sessions/${id}/prescan`))
@@ -125,6 +127,7 @@ export const api = {
     max_rounds: number
     team: AgentPersona[]
     allowed_extra_dirs?: string[]
+    language?: string
   }): Promise<{ session: SessionSummary }> {
     return handleResponse(
       await fetch('/api/sessions', {

@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from consensus import __version__
-from consensus.audit_profiles import AUDIT_PROFILES
+from consensus.audit_profiles import get_audit_profiles
 from consensus.cli_discovery import discover_installed_clis
 from consensus.config import (
     DEFAULT_TEAM,
@@ -73,6 +73,7 @@ class CreateSessionRequest(BaseModel):
     max_rounds: int = Field(default=3, ge=3, le=8)
     team: list[AgentPersona] | None = None
     allowed_extra_dirs: list[str] = Field(default_factory=list)
+    language: str = Field(default="tr")
 
 
 class UpdateTeamRequest(BaseModel):
@@ -378,8 +379,10 @@ def create_app(
         return {"clis": clis}
 
     @app.get("/api/audit-profiles")
-    async def get_audit_profiles() -> dict[str, Any]:
-        return {"profiles": AUDIT_PROFILES}
+    async def get_audit_profiles_endpoint(
+        lang: str = Query(default="tr"),
+    ) -> dict[str, Any]:
+        return {"profiles": get_audit_profiles(lang)}
 
     @app.post("/api/fs/pick-folder")
     async def pick_folder() -> dict[str, Any]:
@@ -482,6 +485,7 @@ def create_app(
             max_rounds=req.max_rounds,
             team=team,
             allowed_extra_dirs=resolved_extras,
+            language=req.language,
         )
         return {"session": session}
 
