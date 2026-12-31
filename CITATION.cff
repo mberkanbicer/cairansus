@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use Cairensus in non-commercial research, academic work, or technical reports, please cite it using the metadata below."
+title: "Cairensus: Local-First Multi-Model Audit, Planning & Playbook Consensus Engine"
+authors:
+  - alias: mberkanbicer
+    name: "mberkanbicer"
+type: software
+version: 1.0.0
+date-released: 2026-12-31
+license: CC-BY-NC-4.0
+license-url: "https://creativecommons.org/licenses/by-nc/4.0/legalcode"
+repository-code: "https://github.com/mberkanbicer/cairansus"
+url: "https://github.com/mberkanbicer/cairansus"
+abstract: >-
+  Cairensus is a local-first, read-only, neutral-codename multi-model
+  Blackboard orchestration engine for deep code auditing, collaborative
+  implementation planning, and project playbook generation with mandatory
+  unanimous peer sign-off.
+keywords:
+  - multi-agent
+  - code-review
+  - blackboard-architecture
+  - consensus
+  - llm-orchestration
+  - read-only
+  - local-first

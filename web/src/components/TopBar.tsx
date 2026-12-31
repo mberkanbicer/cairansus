@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   CheckCircle2,
   FolderOpen,
+  Globe,
   KeyRound,
   Plus,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import { SUPPORTED_LOCALES, useI18n, type LocaleCode } from '../i18n'
 import type {
   AgentPersona,
   AuditProfile,
@@ -169,6 +171,7 @@ export function TopBar({
   openNewSignal = 0,
   openTeamSignal = 0,
 }: TopBarProps) {
+  const { locale, setLocale, t } = useI18n()
   const [showNewModal, setShowNewModal] = useState(false)
   const [showTeamModal, setShowTeamModal] = useState(false)
   const [title, setTitle] = useState('')
@@ -467,22 +470,41 @@ export function TopBar({
                 Cairensus
               </h1>
               <p className="mt-1 text-[11px] text-[#6c6a64]">
-                Esnek Kod Adlı Araştırma &amp; Planlama Ekibi ({activeTeam.length}/{team.length} aktif)
+                {t('app.subtitle', { active: activeTeam.length, total: team.length })}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 text-xs text-[#141413]"
+              title={t('topbar.languageLabel')}
+            >
+              <Globe className="h-3.5 w-3.5 text-[#6c6a64]" />
+              <select
+                aria-label={t('topbar.languageLabel')}
+                value={locale}
+                onChange={(e) => setLocale(e.target.value as LocaleCode)}
+                className="bg-transparent text-xs font-medium text-[#141413] outline-none"
+              >
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <option key={loc.code} value={loc.code}>
+                    {loc.nativeName}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <button
               onClick={onRefreshProviders}
               disabled={loadingProviders}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-3 text-xs font-medium text-[#141413] active:bg-[#efe9de] disabled:opacity-50"
-              title="Oturum durumlarını yenile"
+              title={t('topbar.refreshTitle')}
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 text-[#6c6a64] ${loadingProviders ? 'animate-spin' : ''}`}
               />
-              Yenile
+              {t('topbar.refresh')}
             </button>
 
             <button
@@ -490,7 +512,7 @@ export function TopBar({
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-3 text-xs font-medium text-[#141413] active:bg-[#efe9de]"
             >
               <Settings2 className="h-3.5 w-3.5 text-[#6c6a64]" />
-              Ekip &amp; Model
+              {t('topbar.teamAndModel')}
             </button>
 
             <button
@@ -498,7 +520,7 @@ export function TopBar({
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#cc785c] px-4 text-xs font-medium text-white active:bg-[#a9583e]"
             >
               <Plus className="h-3.5 w-3.5" />
-              Yeni İnceleme
+              {t('topbar.newReview')}
             </button>
           </div>
         </div>
@@ -548,7 +570,7 @@ export function TopBar({
                 )}
                 {!enabled && (
                   <span className="rounded bg-[#efe9de] px-1.5 py-0.5 text-[9px] font-medium uppercase text-[#8e8b82]">
-                    Pasif
+                    {t('topbar.passive')}
                   </span>
                 )}
                 {enabled && pStatus && <QuotaBadges quota={pStatus.quota} />}
@@ -558,7 +580,7 @@ export function TopBar({
                     className="ml-1 inline-flex items-center gap-1 rounded border border-[#c64545]/30 bg-[#fae8e8] px-1.5 py-0.5 text-[10px] font-medium text-[#9c2f2f]"
                   >
                     <KeyRound className="h-3 w-3" />
-                    Giriş
+                    {t('topbar.login')}
                   </button>
                 )}
               </div>
@@ -569,9 +591,9 @@ export function TopBar({
               type="button"
               onClick={onResetQuotaBaselines}
               className="rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 py-1 text-[10px] font-medium text-[#6c6a64] transition hover:bg-[#efe9de] hover:text-[#141413]"
-              title="Limit değişim bazını sıfırla"
+              title={t('topbar.resetBaselineTitle')}
             >
-              Bazı Sıfırla
+              {t('topbar.resetBaseline')}
             </button>
           )}
         </div>
@@ -582,7 +604,7 @@ export function TopBar({
           <div className="w-full max-w-lg rounded-2xl border border-[#e6dfd8] bg-[#faf9f5] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#e6dfd8] px-6 py-4">
               <h2 className="font-serif text-2xl font-normal tracking-tight text-[#141413]">
-                Yeni İnceleme Oturumu
+                {t('topbar.newModalTitle')}
               </h2>
               <button
                 onClick={() => setShowNewModal(false)}
@@ -594,7 +616,7 @@ export function TopBar({
             <form onSubmit={handleCreate} className="space-y-4 p-6">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#252523]">
-                  Oturum Başlığı
+                  {t('topbar.sessionTitle')}
                 </label>
                 <input
                   value={title}
@@ -605,7 +627,7 @@ export function TopBar({
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#252523]">
-                  Yerel Proje Klasör Yolu (Salt-Okunur · Markdown Hariç)
+                  {t('topbar.folderLabel')}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -622,7 +644,7 @@ export function TopBar({
                     title="Yerel klasör seçici aç"
                   >
                     <FolderOpen className="h-4 w-4 text-[#cc785c]" />
-                    {pickingFolder ? 'Açılıyor...' : 'Gözat'}
+                    {pickingFolder ? t('topbar.opening') : t('topbar.browse')}
                   </button>
                 </div>
                 {recentFolders.length > 0 && (
@@ -747,7 +769,7 @@ export function TopBar({
               )}
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#252523]">
-                  İnceleme Görevi
+                  {t('topbar.taskLabel')}
                 </label>
                 <textarea
                   rows={4}
@@ -762,7 +784,7 @@ export function TopBar({
               <div className="flex items-center justify-between gap-4 rounded-xl border border-[#e6dfd8] bg-[#f5f0e8] px-4 py-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#252523]">
-                    Maksimum Tartışma Turu
+                    {t('topbar.maxRounds')}
                   </label>
                   <input
                     type="number"
@@ -794,14 +816,14 @@ export function TopBar({
                   onClick={() => setShowNewModal(false)}
                   className="h-10 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-4 text-xs font-medium text-[#141413] active:bg-[#efe9de]"
                 >
-                  İptal
+                  {t('topbar.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
                   className="h-10 rounded-lg bg-[#cc785c] px-5 text-xs font-medium text-white active:bg-[#a9583e] disabled:bg-[#e6dfd8] disabled:text-[#6c6a64]"
                 >
-                  {submitting ? 'Oluşturuluyor...' : 'Oturumu Oluştur'}
+                  {submitting ? t('topbar.creating') : t('topbar.createSession')}
                 </button>
               </div>
             </form>
@@ -815,10 +837,10 @@ export function TopBar({
             <div className="flex items-center justify-between border-b border-[#e6dfd8] px-6 py-4">
               <div>
                 <h2 className="font-serif text-2xl font-normal tracking-tight text-[#141413]">
-                  Ekip, Özel CLI &amp; API Modelleri
+                  {t('topbar.teamModalTitle')}
                 </h2>
                 <p className="mt-0.5 text-[11px] text-[#6c6a64]">
-                  Modelleri aktifleştirin, pasifleştirin, yeniden adlandırın veya yeni CLI / API anahtarlı model ekleyin.
+                  {t('topbar.teamModalDesc')}
                 </p>
               </div>
               <button

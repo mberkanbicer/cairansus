@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { LiveAgentState } from '../types'
+import { useI18n } from '../i18n'
 
 interface LiveProgressPanelProps {
   agents: LiveAgentState[]
@@ -79,6 +80,7 @@ export function LiveProgressPanel({
   teamCodenames,
   isRunning,
 }: LiveProgressPanelProps) {
+  const { t } = useI18n()
   const [collapsed, setCollapsed] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -99,16 +101,16 @@ export function LiveProgressPanel({
   const roundLabel = refAgent
     ? `${
         refAgent.phase === 'analysis'
-          ? 'Faz 1'
+          ? t('sidebar.phase1')
           : refAgent.phase === 'planning'
-          ? 'Faz 2'
-          : 'Faz 3'
+          ? t('sidebar.phase2')
+          : t('sidebar.phase3')
       } · ${
         refAgent.round_type === 'synthesis' && refAgent.attempt && refAgent.max_attempts
-          ? `Sentez · Deneme ${refAgent.attempt}/${refAgent.max_attempts}`
+          ? t('live.synthesisAttempt', { attempt: refAgent.attempt, max: refAgent.max_attempts })
           : ROUND_LABELS[refAgent.round_type] ?? refAgent.round_type
-      } (Tur ${refAgent.round_number})`
-    : 'Süreç Çalışıyor'
+      } (${t('sidebar.roundShort', { round: refAgent.round_number })})`
+    : t('live.runningFallback')
 
   return (
     <div className="mx-4 mt-3 overflow-hidden rounded-xl border border-[#2d2a26] bg-[#181715] text-[#faf9f5] shadow-md">
@@ -128,7 +130,7 @@ export function LiveProgressPanel({
           ) : (
             <CheckCircle2 className="h-3.5 w-3.5 text-[#5db872]" />
           )}
-          <span className="font-medium text-[#faf9f5]">Canlı Süreç Konsolu</span>
+          <span className="font-medium text-[#faf9f5]">{t('live.title')}</span>
           <span className="rounded bg-[#252320] px-2 py-0.5 font-mono text-[10px] text-[#a09d96]">
             {roundLabel}
           </span>
@@ -142,7 +144,7 @@ export function LiveProgressPanel({
                 : 'bg-[#5db872]/20 text-[#9ad9a8]'
             }`}
           >
-            {doneCount}/{totalCount} tamamlandı
+            {t('live.completedCount', { done: doneCount, total: totalCount })}
           </span>
           {collapsed ? (
             <ChevronDown className="h-4 w-4 text-[#a09d96]" />
@@ -192,7 +194,7 @@ export function LiveProgressPanel({
                           {formatElapsed(elapsedSec)}
                         </span>
                         <span className="rounded bg-[#252320] px-1.5 py-0.5 text-[#faf9f5]">
-                          {ag.step_count} adım
+                          {t('live.steps', { count: ag.step_count })}
                         </span>
                       </>
                     )}
@@ -211,12 +213,12 @@ export function LiveProgressPanel({
                 {!ag ? (
                   <p className="mt-1.5 text-[10px] text-[#a09d96]">
                     {refAgent?.round_type === 'synthesis'
-                      ? 'Yazman sentezliyor (beklemede)'
+                      ? t('live.scribeSynthesizing')
                       : refAgent?.round_type?.endsWith('_signoff')
-                      ? 'Yazman (diğer modellerin onayını bekliyor)'
+                      ? t('live.scribeWaitingPeers')
                       : isRunning
-                      ? 'Başlatılıyor...'
-                      : 'Sıra bekleniyor...'}
+                      ? t('live.starting')
+                      : t('live.queued')}
                   </p>
                 ) : (
                   <>

@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/playbookfiles.ts","./src/types.ts","./src/components/blackboardfeed.tsx","./src/components/lazymarkdownview.tsx","./src/components/liveprogresspanel.tsx","./src/components/markdownview.tsx","./src/components/outputpanel.tsx","./src/components/sidebar.tsx","./src/components/topbar.tsx"],"version":"5.9.3"}

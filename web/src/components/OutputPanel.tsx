@@ -23,6 +23,7 @@ import {
 import type { SessionComparison, SessionDetail } from '../types'
 import { api } from '../api'
 import { buildPlaybookFiles } from '../playbookFiles'
+import { useI18n } from '../i18n'
 import { MarkdownView } from './LazyMarkdownView'
 
 type SessionAction =
@@ -79,6 +80,7 @@ export function OutputPanel({
   onAddNote,
   onToggleSessionMember,
 }: OutputPanelProps) {
+  const { t } = useI18n()
   const [tab, setTab] = useState<'report' | 'plan' | 'playbook'>(
     detail.project_playbook ? 'playbook' : detail.implementation_plan ? 'plan' : 'report'
   )
@@ -236,7 +238,7 @@ export function OutputPanel({
           }`}
         >
           <FileText className="h-3.5 w-3.5" />
-          Rapor
+          {t('output.tabReport')}
         </button>
         <button
           onClick={() => setTab('plan')}
@@ -247,7 +249,7 @@ export function OutputPanel({
           }`}
         >
           <ListChecks className="h-3.5 w-3.5" />
-          Plan
+          {t('output.tabPlan')}
         </button>
         <button
           onClick={() => setTab('playbook')}
@@ -258,7 +260,7 @@ export function OutputPanel({
           }`}
         >
           <BookOpen className="h-3.5 w-3.5" />
-          Proje Kiti
+          {t('output.tabPlaybook')}
         </button>
       </div>
 
@@ -269,7 +271,7 @@ export function OutputPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-medium text-[#286336]">
-                    ✓ Rapor hazır ({report.payload.agreed_findings?.length ?? 0} uzlaşılan bulgu)
+                    ✓ {t('output.reportReady', { count: report.payload.agreed_findings?.length ?? 0 })}
                   </span>
                   {(detail.telemetry?.phases?.analysis?.entry_count ?? 0) > 0 && (
                     <span className="rounded-full border border-[#e6dfd8] bg-[#faf9f5] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
@@ -285,11 +287,11 @@ export function OutputPanel({
                   >
                     {copiedKind === 'report' ? (
                       <>
-                        <Check className="h-3 w-3 text-[#286336]" /> Kopyalandı
+                        <Check className="h-3 w-3 text-[#286336]" /> {t('output.copied')}
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3 w-3" /> Kopyala
+                        <Copy className="h-3 w-3" /> {t('output.copy')}
                       </>
                     )}
                   </button>
@@ -314,10 +316,10 @@ export function OutputPanel({
               {openQuestions.length > 0 && !hasPlanningEntries && (
                 <div className="space-y-2.5 rounded-xl border border-[#e8a55a]/50 bg-[#faf9f5] p-3.5">
                   <h3 className="font-serif text-base font-normal text-[#141413]">
-                    Açık Sorulara Yanıtlarınız
+                    {t('output.openQuestionsTitle')}
                   </h3>
                   <p className="text-[10px] text-[#6c6a64]">
-                    Buraya yazdığınız yanıtlar Faz 2 planlama turlarının tamamına doğrudan aktarılır.
+                    {t('output.openQuestionsDesc')}
                   </p>
                   {openQuestions.map((q, idx) => (
                     <div key={idx} className="space-y-1">
@@ -329,19 +331,19 @@ export function OutputPanel({
                         onChange={(e) =>
                           setAnswers((prev) => ({ ...prev, [idx]: e.target.value }))
                         }
-                        placeholder="Yanıtınızı yazın (opsiyonel)..."
+                        placeholder={t('output.answerPlaceholder')}
                         className="h-9 w-full rounded-lg border border-[#e6dfd8] bg-[#fcfbf8] px-2.5 text-[11px] text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#cc785c]"
                       />
                     </div>
                   ))}
                   <div className="space-y-1 pt-1">
                     <label className="block text-[10px] font-medium text-[#6c6a64]">
-                      Ek planlama notu / kısıt (opsiyonel)
+                      {t('output.extraGuidanceLabel')}
                     </label>
                     <input
                       value={extraGuidance}
                       onChange={(e) => setExtraGuidance(e.target.value)}
-                      placeholder="Örn: Mevcut API kontratını bozmadan ilerleyin..."
+                      placeholder={t('output.extraGuidancePlaceholder')}
                       className="h-9 w-full rounded-lg border border-[#e6dfd8] bg-[#fcfbf8] px-2.5 text-[11px] text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#2d7a6c]"
                     />
                   </div>
@@ -350,7 +352,7 @@ export function OutputPanel({
             </div>
           ) : (
             <p className="rounded-xl border border-dashed border-[#d9cfc2] bg-[#faf9f5]/70 p-6 text-center leading-relaxed text-[#6c6a64]">
-              Modeller uzlaşıya ulaştığında (veya siz &ldquo;Raporu Sentezle&rdquo; dediğinizde) ortak analiz raporu burada görüntülenecektir.
+              {t('output.reportEmpty')}
             </p>
           )
         ) : tab === 'plan' ? (
@@ -359,7 +361,7 @@ export function OutputPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-medium text-[#286336]">
-                    ✓ Plan hazır ({plan.payload.steps?.length ?? 0} adım)
+                    ✓ {t('output.planReady', { count: plan.payload.steps?.length ?? 0 })}
                   </span>
                   {(detail.telemetry?.phases?.planning?.entry_count ?? 0) > 0 && (
                     <span className="rounded-full border border-[#e6dfd8] bg-[#faf9f5] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
@@ -375,11 +377,11 @@ export function OutputPanel({
                   >
                     {copiedKind === 'plan' ? (
                       <>
-                        <Check className="h-3 w-3 text-[#286336]" /> Kopyalandı
+                        <Check className="h-3 w-3 text-[#286336]" /> {t('output.copied')}
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3 w-3" /> Kopyala
+                        <Copy className="h-3 w-3" /> {t('output.copy')}
                       </>
                     )}
                   </button>
@@ -403,7 +405,7 @@ export function OutputPanel({
             </div>
           ) : (
             <p className="rounded-xl border border-dashed border-[#d9cfc2] bg-[#faf9f5]/70 p-6 text-center leading-relaxed text-[#6c6a64]">
-              Analiz raporu onaylandıktan sonra Faz 2 planlama döngüsü çalıştırılarak adım adım uygulama planı burada üretilir.
+              {t('output.planEmpty')}
             </p>
           )
         ) : playbook ? (
@@ -411,7 +413,10 @@ export function OutputPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-[#286336]">
-                  ✓ Kit hazır ({playbook.payload.task_list?.length ?? 0} görev · {playbook.payload.recommended_skills?.length ?? 0} skill)
+                  ✓ {t('output.kitReady', {
+                    tasks: playbook.payload.task_list?.length ?? 0,
+                    skills: playbook.payload.recommended_skills?.length ?? 0,
+                  })}
                 </span>
                 {(detail.telemetry?.phases?.playbook?.entry_count ?? 0) > 0 && (
                   <span className="rounded-full border border-[#e6dfd8] bg-[#faf9f5] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
@@ -427,11 +432,11 @@ export function OutputPanel({
                 >
                   {copiedKind === 'playbook' ? (
                     <>
-                      <Check className="h-3 w-3 text-[#286336]" /> Kopyalandı
+                      <Check className="h-3 w-3 text-[#286336]" /> {t('output.copied')}
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3 w-3" /> Tümü
+                      <Copy className="h-3 w-3" /> {t('output.copyAll')}
                     </>
                   )}
                 </button>
@@ -458,7 +463,7 @@ export function OutputPanel({
                   playbookView === 'files' ? 'bg-[#faf9f5] text-[#141413] shadow-sm' : 'text-[#6c6a64]'
                 }`}
               >
-                Dosyalar (Kopyala-Yapıştır)
+                {t('output.filesTab')}
               </button>
               <button
                 type="button"
@@ -467,7 +472,7 @@ export function OutputPanel({
                   playbookView === 'preview' ? 'bg-[#faf9f5] text-[#141413] shadow-sm' : 'text-[#6c6a64]'
                 }`}
               >
-                Tam Önizleme
+                {t('output.previewTab')}
               </button>
             </div>
 
@@ -489,7 +494,7 @@ export function OutputPanel({
                           className="inline-flex items-center gap-1 rounded border border-[#3d3a35] bg-[#2a2824] px-2 py-0.5 text-[10px] font-medium text-[#e8e4dc] hover:bg-[#36332e]"
                           title="Dosyayı indir"
                         >
-                          <Download className="h-3 w-3" /> İndir
+                          <Download className="h-3 w-3" /> {t('output.download')}
                         </button>
                         <button
                           type="button"
@@ -502,7 +507,7 @@ export function OutputPanel({
                             </>
                           ) : (
                             <>
-                              <Copy className="h-3 w-3" /> Kopyala
+                              <Copy className="h-3 w-3" /> {t('output.copy')}
                             </>
                           )}
                         </button>
@@ -522,7 +527,7 @@ export function OutputPanel({
           </div>
         ) : (
           <p className="rounded-xl border border-dashed border-[#d9cfc2] bg-[#faf9f5]/70 p-6 text-center leading-relaxed text-[#6c6a64]">
-            Uygulama planı hazır olduğunda &ldquo;Faz 3: Proje Kiti &amp; Skilleri Oluştur&rdquo; ile görev listesi, checklist, teknoloji listesi, kurallar ve projeye özgü skiller ekipçe tartışılıp onaylanır.
+            {t('output.playbookEmpty')}
           </p>
         )}
 
@@ -535,7 +540,7 @@ export function OutputPanel({
             >
               <span className="inline-flex items-center gap-1.5 font-medium text-[#252523]">
                 <GitBranch className="h-3.5 w-3.5 text-[#2d7a6c]" />
-                Git &amp; Önceki Oturum
+                {t('output.gitCompare')}
               </span>
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#6c6a64]">
                 {comparison.git_diff.is_git_repo && (
@@ -608,7 +613,7 @@ export function OutputPanel({
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#3d3d3a]">
                 <Archive className="h-3.5 w-3.5 text-[#cc785c]" />
-                Tam Arşiv
+                {t('output.fullArchive')}
               </span>
               {detail.telemetry && (detail.telemetry.total_duration_seconds > 0 || detail.telemetry.total_tokens > 0) && (
                 <span className="rounded-full border border-[#e6dfd8] bg-[#f5f0e8] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
@@ -636,7 +641,7 @@ export function OutputPanel({
         {detail.user_notes.length > 0 && (
           <div className="mt-4 space-y-1.5 border-t border-[#e6dfd8] pt-3.5">
             <h3 className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#6c6a64]">
-              Yönlendirici Notlarınız &amp; Yanıtlar
+              {t('output.steeringNotes')}
             </h3>
             {detail.user_notes.map((n) => (
               <div
@@ -657,7 +662,7 @@ export function OutputPanel({
       <div className="space-y-2 border-t border-[#e6dfd8] bg-[#faf9f5] p-3.5">
         {onToggleSessionMember && detail.session.team.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pb-1">
-            <span className="text-[10px] font-medium text-[#6c6a64]">Oturum Ekibi:</span>
+            <span className="text-[10px] font-medium text-[#6c6a64]">{t('output.sessionTeam')}</span>
             {detail.session.team.map((m) => {
               const enabled = m.enabled !== false
               return (
@@ -685,7 +690,7 @@ export function OutputPanel({
                     }`}
                   />
                   {m.codename}
-                  {!enabled && <span className="text-[9px]">(pasif)</span>}
+                  {!enabled && <span className="text-[9px]">{t('output.passiveTag')}</span>}
                 </button>
               )
             })}
@@ -700,7 +705,7 @@ export function OutputPanel({
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#d4a017]/50 bg-[#f6ead9] px-2.5 text-[11px] font-medium text-[#7c4d14] disabled:opacity-50"
             >
               {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-              {paused ? 'Devam Et' : 'Duraklat'}
+              {paused ? t('output.resume') : t('output.pause')}
             </button>
             <button
               disabled={busy}
@@ -708,7 +713,7 @@ export function OutputPanel({
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#c64545]/40 bg-[#fae8e8] px-2.5 text-[11px] font-medium text-[#9c2f2f] disabled:opacity-50"
             >
               <Square className="h-3.5 w-3.5" />
-              Durdur
+              {t('output.stop')}
             </button>
           </div>
         )}
@@ -721,20 +726,20 @@ export function OutputPanel({
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#cc785c] px-4 text-xs font-medium text-white active:bg-[#a9583e] disabled:bg-[#e6dfd8] disabled:text-[#6c6a64]"
             >
               <Play className="h-3.5 w-3.5" />
-              Faz 1: Analizi Başlat
+              {t('output.startAnalysis')}
             </button>
           )}
 
           {hasAnalysisEntries && (
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5">
-                <label className="text-[10px] font-medium text-[#6c6a64]">Yazman:</label>
+                <label className="text-[10px] font-medium text-[#6c6a64]">{t('output.scribe')}</label>
                 <select
                   value={selectedScribe}
                   onChange={(e) => setSelectedScribe(e.target.value)}
                   className="h-7 flex-1 rounded-md border border-[#e6dfd8] bg-[#fcfbf8] px-2 text-[10px] text-[#141413] outline-none focus:border-[#2d7a6c]"
                 >
-                  <option value="">Varsayılan (ilk aktif üye)</option>
+                  <option value="">{t('output.defaultScribe')}</option>
                   {detail.session.team
                     .filter((m) => m.enabled !== false)
                     .map((m) => (
@@ -751,7 +756,7 @@ export function OutputPanel({
                   className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-[#e6dfd8] bg-[#f5f0e8] px-2.5 text-[11px] font-medium text-[#141413] active:bg-[#e8e0d2] disabled:opacity-50"
                 >
                   <StepForward className="h-3.5 w-3.5 text-[#6c6a64]" />
-                  {needsRound2 ? "Tur 2'den Devam Et" : 'Ek Tur Çalıştır'}
+                  {needsRound2 ? t('output.continueRound2') : t('output.extraRound')}
                 </button>
                 <button
                   disabled={running}
@@ -769,10 +774,10 @@ export function OutputPanel({
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   {detail.session.phase === 'analysis'
-                    ? 'Raporu Sentezle'
+                    ? t('output.synthReport')
                     : detail.session.phase === 'planning'
-                    ? 'Planı Sentezle'
-                    : 'Kiti Sentezle'}
+                    ? t('output.synthPlan')
+                    : t('output.synthKit')}
                 </button>
               </div>
             </div>
@@ -785,7 +790,7 @@ export function OutputPanel({
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#b87324]/40 bg-[#f6ead9] px-3 text-[11px] font-medium text-[#7c4d14] disabled:opacity-50"
             >
               <GitMerge className="h-3.5 w-3.5" />
-              Uzlaşılmayanları Çöz (Alternatif Sentez)
+              {t('output.resolveDisagreements')}
             </button>
           )}
 
@@ -796,7 +801,7 @@ export function OutputPanel({
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#cc785c] px-4 text-xs font-medium text-white active:bg-[#a9583e] disabled:bg-[#e6dfd8] disabled:text-[#6c6a64]"
             >
               <Play className="h-3.5 w-3.5" />
-              Raporu Onayla &amp; Faz 2 Planlamayı Başlat
+              {t('output.approveAndPlan')}
             </button>
           )}
 
@@ -807,7 +812,7 @@ export function OutputPanel({
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#b87324] px-4 text-xs font-medium text-white active:bg-[#965b19] disabled:bg-[#e6dfd8] disabled:text-[#6c6a64]"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              Faz 3: Proje Kiti &amp; Skilleri Oluştur
+              {t('output.startPlaybook')}
             </button>
           )}
         </div>
@@ -820,7 +825,9 @@ export function OutputPanel({
             title="Önceki fazları koruyarak yalnızca aktif fazı sıfırla ve baştan başlat"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Bu Fazı Baştan Başlat ({activePhase === 'planning' ? 'Faz 2' : 'Faz 3'})
+            {t('output.restartPhase', {
+              phase: activePhase === 'planning' ? t('sidebar.phase2') : t('sidebar.phase3'),
+            })}
           </button>
         )}
 
@@ -833,7 +840,7 @@ export function OutputPanel({
               title="Oturum verilerini temizleyip Faz 1'i sıfırdan başlat"
             >
               <RotateCcw className="h-3.5 w-3.5 text-[#6c6a64]" />
-              Yeniden Başlat
+              {t('output.restart')}
             </button>
             <button
               disabled={busy}
@@ -842,7 +849,7 @@ export function OutputPanel({
               title="Tüm mesajları, notları ve raporları temizle"
             >
               <Eraser className="h-3.5 w-3.5" />
-              Temizle (Clear)
+              {t('output.clear')}
             </button>
           </div>
         )}
@@ -851,14 +858,14 @@ export function OutputPanel({
           <input
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
-            placeholder="Tartışmaya yönlendirici not ekle..."
+            placeholder={t('output.notePlaceholder')}
             className="h-10 flex-1 rounded-lg border border-[#e6dfd8] bg-[#fcfbf8] px-3 text-xs text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#cc785c] focus:ring-2 focus:ring-[#cc785c]/20"
           />
           <button
             type="submit"
             disabled={sendingNote || !noteText.trim()}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#e6dfd8] bg-[#efe9de] text-[#141413] active:bg-[#e8e0d2] disabled:opacity-50"
-            title="Not ekle"
+            title={t('output.addNoteTitle')}
           >
             <Send className="h-4 w-4" />
           </button>

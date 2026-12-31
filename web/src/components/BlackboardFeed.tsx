@@ -27,6 +27,7 @@ import type {
   UserNote,
 } from '../types'
 import { api, getAgentColor } from '../api'
+import { useI18n } from '../i18n'
 import { LiveProgressPanel } from './LiveProgressPanel'
 import { MarkdownView } from './LazyMarkdownView'
 
@@ -416,6 +417,7 @@ function TelemetryStrip({
   liveAgents: LiveAgentState[]
   teamCodenames: string[]
 }) {
+  const { t } = useI18n()
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   const earliestRunningStartMs = (() => {
@@ -443,9 +445,9 @@ function TelemetryStrip({
   const liveRoundSec = hasLiveTick ? Math.max(0, (nowMs - earliestRunningStartMs) / 1000) : 0
   const displayedTotalSec = totalDurationSeconds + liveRoundSec
   const phaseDefs: Array<{ key: 'analysis' | 'planning' | 'playbook'; label: string }> = [
-    { key: 'analysis', label: 'Faz 1' },
-    { key: 'planning', label: 'Faz 2' },
-    { key: 'playbook', label: 'Faz 3' },
+    { key: 'analysis', label: t('feed.phase1') },
+    { key: 'planning', label: t('feed.phase2') },
+    { key: 'playbook', label: t('feed.phase3') },
   ]
 
   return (
@@ -466,11 +468,11 @@ function TelemetryStrip({
               className="rounded-full border border-[#d4a017]/40 bg-[#f6ead9] px-2 py-0.5 text-[10px] font-medium text-[#7c4d14]"
               title="Bazı modellerde context %75 üzeri. Her tur yeni context ile başlar ve sentezde eski turlar otomatik özetlenir."
             >
-              Context yüksek · Oto-özetleme
+              {t('feed.contextHigh')}
             </span>
           ) : (
             <span className="rounded-full border border-[#5db872]/35 bg-[#e6f3e9] px-2 py-0.5 text-[10px] font-medium text-[#286336]">
-              Fresh
+              {t('feed.fresh')}
             </span>
           )}
         </div>
@@ -528,7 +530,7 @@ function TelemetryStrip({
           ) : (
             <Clock className="h-3 w-3 text-[#6c6a64]" />
           )}
-          <span className="font-sans font-medium">Toplam</span>
+          <span className="font-sans font-medium">{t('feed.total')}</span>
           <span>{formatDuration(displayedTotalSec)}</span>
         </span>
 
@@ -576,6 +578,7 @@ function EntryCard({
   onRetryEntry?: (entryId: number) => Promise<void>
   onToggleSessionMember?: (codename: string) => Promise<void>
 }) {
+  const { t } = useI18n()
   const [selectedAltKey, setSelectedAltKey] = useState<string | null>(null)
   const color = getAgentColor(entry.codename, teamCodenames)
   const payload = entry.payload
@@ -624,9 +627,9 @@ function EntryCard({
                   type="button"
                   onClick={() => onToggleSessionMember(entry.codename)}
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#b87324]/40 bg-[#f6ead9] px-2 py-1 text-[10px] font-medium text-[#7c4d14] hover:bg-[#efe0c8]"
-                  title="Bu modeli bu oturumda pasifleştir ve diğer modellerle devam et"
+                  title={t('feed.disableTitle')}
                 >
-                  Pasifleştir
+                  {t('feed.disable')}
                 </button>
               )}
             {onRetryEntry && (
@@ -636,7 +639,7 @@ function EntryCard({
                 className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#c64545]/40 bg-[#faf9f5] px-2 py-1 text-[10px] font-medium text-[#9c2f2f] hover:bg-white"
               >
                 <RotateCw className="h-3 w-3" />
-                Tekrar Dene
+                {t('feed.retry')}
               </button>
             )}
           </div>
@@ -983,10 +986,10 @@ function EntryCard({
                               >
                                 {selectedAltKey === `${res.topic_id}:${alt.label}` ? (
                                   <>
-                                    <Check className="h-3 w-3" /> Seçildi
+                                    <Check className="h-3 w-3" /> {t('feed.chosen')}
                                   </>
                                 ) : (
-                                  'Bu Alternatifi Seç'
+                                  t('feed.chooseAlternative')
                                 )}
                               </button>
                             )}
@@ -1032,6 +1035,7 @@ function ChatTimeline({
   onRetryEntry?: (entryId: number) => Promise<void>
   onToggleSessionMember?: (codename: string) => Promise<void>
 }) {
+  const { t } = useI18n()
   type ChatItem =
     | { kind: 'entry'; created_at: string; entry: BlackboardEntry }
     | { kind: 'note'; created_at: string; note: UserNote }
@@ -1093,9 +1097,9 @@ function ChatTimeline({
                         type="button"
                         onClick={() => onToggleSessionMember(entry.codename)}
                         className="inline-flex items-center gap-1 rounded-md border border-[#b87324]/40 bg-[#f6ead9] px-2.5 py-1 text-[10px] font-medium text-[#7c4d14] hover:bg-[#efe0c8]"
-                        title="Bu modeli bu oturumda pasifleştir ve diğer modellerle devam et"
+                        title={t('feed.disableTitle')}
                       >
-                        Pasifleştir
+                        {t('feed.disable')}
                       </button>
                     )}
                   {onRetryEntry && (
@@ -1105,7 +1109,7 @@ function ChatTimeline({
                       className="inline-flex items-center gap-1 rounded-md border border-[#c64545]/40 bg-[#fae8e8] px-2.5 py-1 text-[10px] font-medium text-[#9c2f2f] hover:bg-[#f5d5d5]"
                     >
                       <RotateCw className="h-3 w-3" />
-                      Tekrar Dene
+                      {t('feed.retry')}
                     </button>
                   )}
                 </div>
@@ -1127,6 +1131,7 @@ export function BlackboardFeed({
   onRetryEntry,
   onToggleSessionMember,
 }: BlackboardFeedProps) {
+  const { t } = useI18n()
   const [phaseFilter, setPhaseFilter] = useState<'analysis' | 'planning' | 'playbook'>(
     detail.session.phase
   )
@@ -1208,9 +1213,9 @@ export function BlackboardFeed({
     label: string
     done: boolean
   }> = [
-    { key: 'analysis', num: 1, label: 'Analiz', done: Boolean(detail.analysis_report) },
-    { key: 'planning', num: 2, label: 'Planlama', done: Boolean(detail.implementation_plan) },
-    { key: 'playbook', num: 3, label: 'Proje Kiti', done: Boolean(detail.project_playbook) },
+    { key: 'analysis', num: 1, label: t('feed.step1'), done: Boolean(detail.analysis_report) },
+    { key: 'planning', num: 2, label: t('feed.step2'), done: Boolean(detail.implementation_plan) },
+    { key: 'playbook', num: 3, label: t('feed.step3'), done: Boolean(detail.project_playbook) },
   ]
 
   return (
@@ -1259,7 +1264,7 @@ export function BlackboardFeed({
             }`}
           >
             <MessagesSquare className="h-3.5 w-3.5" />
-            Sohbet
+            {t('feed.viewChat')}
           </button>
           <button
             onClick={() => setViewMode('columns')}
@@ -1268,7 +1273,7 @@ export function BlackboardFeed({
             }`}
           >
             <Columns3 className="h-3.5 w-3.5" />
-            Sütunlar
+            {t('feed.viewColumns')}
           </button>
           <button
             onClick={() => setViewMode('timeline')}
@@ -1277,7 +1282,7 @@ export function BlackboardFeed({
             }`}
           >
             <MessageSquareText className="h-3.5 w-3.5" />
-            Kartlar
+            {t('feed.viewCards')}
           </button>
         </div>
       </div>
@@ -1294,7 +1299,7 @@ export function BlackboardFeed({
                   : 'border-[#e6dfd8] bg-[#f5f0e8] text-[#3d3d3a] hover:bg-[#efe9de]'
               }`}
             >
-              Tümü ({phaseEntries.length})
+              {t('feed.filterAll', { count: phaseEntries.length })}
             </button>
             {effectiveCodenames.map((cn) => {
               const color = getAgentColor(cn, effectiveCodenames)
@@ -1321,7 +1326,7 @@ export function BlackboardFeed({
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Bulgu, dosya veya metin ara..."
+              placeholder={t('feed.searchPlaceholder')}
               className="h-7 w-full rounded-lg border border-[#e6dfd8] bg-[#fcfbf8] pl-7 pr-6 text-[11px] text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#cc785c]"
             />
             {searchQuery && (
@@ -1361,7 +1366,7 @@ export function BlackboardFeed({
               className="inline-flex items-center gap-1.5 font-medium text-[#3d3d3a] hover:text-[#141413]"
             >
               <Radar className="h-3.5 w-3.5 text-[#2d7a6c]" />
-              <span>Statik Ön Tarama</span>
+              <span>{t('feed.prescan')}</span>
               <span className="font-mono text-[10px] font-normal text-[#6c6a64]">
                 ({prescan.total_files}{prescan.truncated ? '+' : ''} dosya · {prescan.leads.length} sinyal)
               </span>
@@ -1422,8 +1427,8 @@ export function BlackboardFeed({
         <div className="flex items-center justify-between gap-2 border-b border-[#cc785c]/30 bg-[#f7e9e3]/80 px-4 py-1.5 text-[11px] text-[#8c432b]">
           <span className="inline-flex items-center gap-1.5 font-medium">
             <Filter className="h-3.5 w-3.5" />
-            Filtre: <code className="rounded bg-[#faf9f5] px-1.5 py-0.5 font-mono text-[10px]">{selectedItemId}</code>
-            <span className="font-normal text-[#9e4c32]">({entries.length} kayıt)</span>
+            {t('feed.filterLabel')} <code className="rounded bg-[#faf9f5] px-1.5 py-0.5 font-mono text-[10px]">{selectedItemId}</code>
+            <span className="font-normal text-[#9e4c32]">{t('feed.entriesCount', { count: entries.length })}</span>
           </span>
           {onClearItemFilter && (
             <button
@@ -1431,7 +1436,7 @@ export function BlackboardFeed({
               onClick={onClearItemFilter}
               className="inline-flex items-center gap-1 rounded border border-[#cc785c]/35 bg-[#faf9f5] px-2 py-0.5 text-[10px] font-medium text-[#8c432b]"
             >
-              Temizle <X className="h-3 w-3" />
+              {t('feed.clear')} <X className="h-3 w-3" />
             </button>
           )}
         </div>
@@ -1447,14 +1452,14 @@ export function BlackboardFeed({
         {entries.length === 0 && notes.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-dashed border-[#d9cfc2] bg-[#f5f0e8]/50 p-10 text-center">
             <h3 className="font-serif text-2xl font-normal tracking-tight text-[#141413]">
-              Ortak havuz henüz boş
+              {t('feed.emptyTitle')}
             </h3>
             <p className="mt-2 max-w-md text-xs leading-relaxed text-[#6c6a64]">
               {phaseFilter === 'analysis'
-                ? 'Sağ paneldeki "Faz 1: Analizi Başlat" butonuna tıklayarak aktif modellerin bağımsız kör incelemesini paralel olarak başlatabilirsiniz.'
+                ? t('feed.emptyPhase1')
                 : phaseFilter === 'planning'
-                ? 'Önce Faz 1 analiz raporunu onaylayıp ardından "Raporu Onayla & Faz 2 Planlamayı Başlat" butonuna tıklayın.'
-                : 'Faz 2 uygulama planı hazır olduğunda sağ paneldeki "Faz 3: Proje Kiti & Skilleri Oluştur" butonuna tıklayın.'}
+                ? t('feed.emptyPhase2')
+                : t('feed.emptyPhase3')}
             </p>
           </div>
         ) : viewMode === 'chat' ? (
@@ -1486,7 +1491,7 @@ export function BlackboardFeed({
                     />
                   ) : (
                     <div className="rounded-xl border border-dashed border-[#d9cfc2] p-6 text-center text-xs text-[#8e8b82]">
-                      Bekleniyor...
+                      {t('feed.waiting')}
                     </div>
                   )}
                 </div>

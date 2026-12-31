@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import { useI18n } from './i18n'
 import { BlackboardFeed } from './components/BlackboardFeed'
 import { OutputPanel } from './components/OutputPanel'
 import { Sidebar } from './components/Sidebar'
@@ -51,6 +52,7 @@ function loadSavedTeam(): AgentPersona[] {
 }
 
 export function App() {
+  const { t } = useI18n()
   const [providers, setProviders] = useState<ProviderStatus[]>([])
   const [loadingProviders, setLoadingProviders] = useState(false)
   const [team, setTeam] = useState<AgentPersona[]>(() => loadSavedTeam())
@@ -112,13 +114,13 @@ export function App() {
       const isEnabled = current.enabled !== false
       const activeCount = team.filter((m) => m.enabled !== false).length
       if (isEnabled && activeCount <= 1) {
-        setBanner('En az bir aktif ekip üyesi seçili kalmalıdır.')
+        setBanner(t('app.minOneActive'))
         return
       }
       const next = team.map((m, i) => (i === index ? { ...m, enabled: !isEnabled } : m))
       await handleTeamChange(next)
     },
-    [team, handleTeamChange]
+    [team, handleTeamChange, t]
   )
 
   const handleCreateApiKey = useCallback(async (label: string, secret: string) => {
@@ -278,7 +280,7 @@ export function App() {
           quota: res.quotas[p.provider] ?? p.quota,
         }))
       )
-      setBanner('Limit değişim bazı sıfırlandı.')
+      setBanner(t('app.baselineResetBanner'))
     } catch (err) {
       setBanner(err instanceof Error ? err.message : String(err))
     }
@@ -374,7 +376,7 @@ export function App() {
     const currentlyEnabled = target.enabled !== false
     const activeCount = currentTeam.filter((m) => m.enabled !== false).length
     if (currentlyEnabled && activeCount <= 1) {
-      setBanner('En az bir aktif ekip üyesi kalmalıdır.')
+      setBanner(t('app.minOneActive'))
       return
     }
     const nextTeam = currentTeam.map((m) =>
@@ -390,8 +392,8 @@ export function App() {
       await refreshSessions()
       setBanner(
         currentlyEnabled
-          ? `${target.codename} bu oturumda pasifleştirildi — diğer modellerle devam edebilirsiniz.`
-          : `${target.codename} bu oturumda yeniden aktifleştirildi.`
+          ? t('app.memberDisabledBanner', { name: target.codename })
+          : t('app.memberEnabledBanner', { name: target.codename })
       )
     } catch (err) {
       setBanner(err instanceof Error ? err.message : String(err))
@@ -459,7 +461,7 @@ export function App() {
         <div className="flex items-center justify-between border-b border-[#cc785c]/30 bg-[#f7e9e3] px-5 py-2 text-xs text-[#8c432b]">
           <span>{banner}</span>
           <button onClick={() => setBanner(null)} className="font-medium underline">
-            Kapat
+            {t('app.close')}
           </button>
         </div>
       )}
@@ -500,10 +502,10 @@ export function App() {
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center bg-[#faf9f5] p-10 text-center">
             <h2 className="font-serif text-4xl font-normal tracking-[-0.02em] text-[#141413]">
-              Çoklu Model Araştırma &amp; Planlama Masası
+              {t('app.emptyTitle')}
             </h2>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-[#6c6a64]">
-              Yerel proje klasörünüzü gösterin; ekibin salt-okunur ve nötr kod adlarıyla bağımsız inceleme, çapraz eleştiri, çözüm planlama ve proje kiti oluşturma döngüsünü başlatın.
+              {t('app.emptyDesc')}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -511,14 +513,14 @@ export function App() {
                 onClick={() => setOpenNewSignal((n) => n + 1)}
                 className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#cc785c] px-5 text-xs font-medium text-white active:bg-[#a9583e]"
               >
-                + Yeni İnceleme
+                + {t('topbar.newReview')}
               </button>
               <button
                 type="button"
                 onClick={() => setOpenTeamSignal((n) => n + 1)}
                 className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#f5f0e8] px-4 text-xs font-medium text-[#141413] hover:bg-[#efe9de]"
               >
-                Ekip &amp; Modelleri Düzenle
+                {t('topbar.teamAndModel')}
               </button>
             </div>
           </div>

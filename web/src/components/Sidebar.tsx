@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, FolderGit2, HelpCircle, Minus, Search, Trash2, X } from 'lucide-react'
 import type { ConsensusMatrix, SessionDetail, SessionSummary } from '../types'
 import { statusLabel } from '../api'
+import { useI18n } from '../i18n'
 
 interface SidebarProps {
   sessions: SessionSummary[]
@@ -72,16 +73,20 @@ function MatrixSection({
   title,
   selectedItemId,
   onSelectItem,
+  emptyText,
+  consensusText,
 }: {
   matrix: ConsensusMatrix
   title: string
   selectedItemId?: string | null
   onSelectItem?: (id: string) => void
+  emptyText: string
+  consensusText: string
 }) {
   if (!matrix.rows.length) {
     return (
       <div className="rounded-xl border border-dashed border-[#d9cfc2] bg-[#faf9f5]/60 p-3 text-center text-[11px] text-[#8e8b82]">
-        {title}: henüz kayıt yok
+        {emptyText}
       </div>
     )
   }
@@ -91,7 +96,7 @@ function MatrixSection({
       <div className="flex items-center justify-between text-[11px]">
         <span className="font-medium uppercase tracking-[0.12em] text-[#6c6a64]">{title}</span>
         <span className="rounded-full bg-[#efe9de] px-2 py-0.5 font-mono text-[10px] text-[#252523]">
-          {matrix.agreed_items}/{matrix.total_items} uzlaşı
+          {consensusText}
         </span>
       </div>
       <div className="overflow-x-auto rounded-xl border border-[#e6dfd8] bg-[#faf9f5]">
@@ -143,6 +148,7 @@ export function Sidebar({
   onSelect,
   onDelete,
 }: SidebarProps) {
+  const { t } = useI18n()
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [sessionSearch, setSessionSearch] = useState('')
   const needle = sessionSearch.trim().toLowerCase()
@@ -159,7 +165,7 @@ export function Sidebar({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#6c6a64]">
-            Oturumlar ({sessions.length})
+            {t('sidebar.sessions', { count: sessions.length })}
           </h2>
         </div>
         {sessions.length > 3 && (
@@ -168,7 +174,7 @@ export function Sidebar({
             <input
               value={sessionSearch}
               onChange={(e) => setSessionSearch(e.target.value)}
-              placeholder="Oturum veya klasör ara..."
+              placeholder={t('sidebar.searchPlaceholder')}
               className="h-8 w-full rounded-lg border border-[#e6dfd8] bg-[#faf9f5] pl-7 pr-6 text-[11px] text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#cc785c]"
             />
             {sessionSearch && (
@@ -184,7 +190,7 @@ export function Sidebar({
         )}
         {sessions.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[#d9cfc2] bg-[#faf9f5]/70 p-3.5 text-center text-xs leading-relaxed text-[#6c6a64]">
-            Henüz oturum yok. Sağ üstten &ldquo;Yeni İnceleme&rdquo; ile başlayın.
+            {t('sidebar.noSessions')}
           </p>
         ) : (
           <div className="space-y-2">
@@ -219,14 +225,14 @@ export function Sidebar({
                           }}
                           className="rounded bg-[#c64545] px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-[#a63434]"
                         >
-                          Sil?
+                          {t('sidebar.deleteConfirm')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           className="rounded border border-[#e6dfd8] bg-[#faf9f5] px-1.5 py-0.5 text-[10px] text-[#6c6a64] hover:text-[#141413]"
                         >
-                          İptal
+                          {t('sidebar.cancel')}
                         </button>
                       </div>
                     ) : (
@@ -237,7 +243,7 @@ export function Sidebar({
                           setConfirmDeleteId(s.id)
                         }}
                         className="text-[#8e8b82] opacity-0 transition hover:text-[#9c2f2f] group-hover:opacity-100"
-                        title="Oturumu sil"
+                        title={t('sidebar.deleteTitle')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -250,14 +256,14 @@ export function Sidebar({
                   <div className="mt-2.5 flex items-center justify-between text-[10px]">
                     <span className="text-[#6c6a64]">
                       {s.phase === 'analysis'
-                        ? 'Faz 1'
+                        ? t('sidebar.phase1')
                         : s.phase === 'planning'
-                        ? 'Faz 2'
-                        : 'Faz 3'}{' '}
-                      · Tur {s.current_round}
+                        ? t('sidebar.phase2')
+                        : t('sidebar.phase3')}{' '}
+                      · {t('sidebar.roundShort', { round: s.current_round })}
                     </span>
                     <span className={`rounded-full px-2 py-0.5 font-medium ${badge.color}`}>
-                      {badge.label}
+                      {t(`status.${s.status}`) !== `status.${s.status}` ? t(`status.${s.status}`) : badge.label}
                     </span>
                   </div>
                 </div>
@@ -271,20 +277,20 @@ export function Sidebar({
         <div className="space-y-4 border-t border-[#e6dfd8] pt-3.5">
           <div className="rounded-xl border border-[#e6dfd8] bg-[#faf9f5] p-3 text-xs">
             <div className="flex items-center justify-between text-[11px] text-[#6c6a64]">
-              <span>Aktif Faz</span>
+              <span>{t('sidebar.activePhase')}</span>
               <span className="font-medium text-[#141413]">
                 {detail.session.phase === 'analysis'
-                  ? 'Teşhis / Analiz'
+                  ? t('sidebar.phase1Name')
                   : detail.session.phase === 'planning'
-                  ? 'Çözüm & Planlama'
-                  : 'Proje Kiti & Skiller'}
+                  ? t('sidebar.phase2Name')
+                  : t('sidebar.phase3Name')}
               </span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#6c6a64]">
-              <span>Aktif Tur</span>
+              <span>{t('sidebar.activeRound')}</span>
               <span className="font-mono text-[#141413]">
                 {detail.session.current_round > detail.session.max_rounds
-                  ? `${detail.session.current_round} (ek tur)`
+                  ? t('sidebar.extraRound', { round: detail.session.current_round })
                   : `${detail.session.current_round} / ${detail.session.max_rounds}`}
               </span>
             </div>
@@ -292,7 +298,12 @@ export function Sidebar({
 
           <MatrixSection
             matrix={detail.consensus_matrix.analysis}
-            title="Uzlaşı · Analiz"
+            title={t('sidebar.matrixAnalysis')}
+            emptyText={t('sidebar.matrixEmpty', { title: t('sidebar.matrixAnalysis') })}
+            consensusText={t('sidebar.consensusCount', {
+              agreed: detail.consensus_matrix.analysis.agreed_items,
+              total: detail.consensus_matrix.analysis.total_items,
+            })}
             selectedItemId={selectedItemId}
             onSelectItem={onSelectItem}
           />
@@ -301,7 +312,12 @@ export function Sidebar({
             detail.consensus_matrix.planning.rows.length > 0) && (
             <MatrixSection
               matrix={detail.consensus_matrix.planning}
-              title="Uzlaşı · Plan"
+              title={t('sidebar.matrixPlan')}
+              emptyText={t('sidebar.matrixEmpty', { title: t('sidebar.matrixPlan') })}
+              consensusText={t('sidebar.consensusCount', {
+                agreed: detail.consensus_matrix.planning.agreed_items,
+                total: detail.consensus_matrix.planning.total_items,
+              })}
               selectedItemId={selectedItemId}
               onSelectItem={onSelectItem}
             />
@@ -310,7 +326,12 @@ export function Sidebar({
             detail.consensus_matrix.playbook?.rows?.length > 0) && (
             <MatrixSection
               matrix={detail.consensus_matrix.playbook}
-              title="Uzlaşı · Kit"
+              title={t('sidebar.matrixKit')}
+              emptyText={t('sidebar.matrixEmpty', { title: t('sidebar.matrixKit') })}
+              consensusText={t('sidebar.consensusCount', {
+                agreed: detail.consensus_matrix.playbook.agreed_items,
+                total: detail.consensus_matrix.playbook.total_items,
+              })}
               selectedItemId={selectedItemId}
               onSelectItem={onSelectItem}
             />
