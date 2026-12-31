@@ -1,0 +1,41 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        canvas: '#faf9f5',
+        'surface-paper': '#fcfbf8',
+        'surface-soft': '#f5f0e8',
+        'surface-card': '#efe9de',
+        'surface-cream': '#e8e0d2',
+        'surface-dark': '#181715',
+        'surface-dark-soft': '#1f1e1b',
+        'surface-dark-elevated': '#252320',
+        ink: '#141413',
+        'body-strong': '#252523',
+        body: '#3d3d3a',
+        muted: '#6c6a64',
+        'muted-soft': '#8e8b82',
+        hairline: '#e6dfd8',
+        'hairline-soft': '#ebe6df',
+        coral: '#cc785c',
+        'coral-active': '#a9583e',
+        'coral-soft': '#f7e9e3',
+        sage: '#2d7a6c',
+        'sage-soft': '#e5f1ee',
+        ochre: '#a8691e',
+        'ochre-soft': '#f6ead9',
+        ok: '#3d8b4f',
+        warn: '#b8860b',
+        err: '#c64545',
+      },
+      fontFamily: {
+        serif: ['Newsreader', 'EB Garamond', 'Georgia', 'serif'],
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+    },
+  },
+  plugins: [],
+}

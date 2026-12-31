@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cairensus"
+version = "1.0.0"
+description = "Local-first multi-model code review and planning blackboard with neutral codenames"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.10",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "aiosqlite>=0.20",
+    "httpx>=0.28",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+cairensus = "consensus.server:main"
+consensus = "consensus.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/consensus"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"web/dist" = "consensus/web_dist"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

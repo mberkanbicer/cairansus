@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="360" viewBox="0 0 1200 360"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Cairensus 3-Phase Blackboard Consensus Pipeline</title>
+  <desc id="desc">Architecture diagram showing a read-only repository feeding Phase 1 Analysis, Phase 2 Implementation Plan, and Phase 3 Project Playbook and Skills, each guarded by Blind Round 1, Cross-Critique, Revision, and Mandatory Unanimous Sign-Off.</desc>
+
+  <rect width="1200" height="360" rx="26" fill="#F5F0E8" stroke="#E6DFD8" stroke-width="2"/>
+
+  <!-- Section heading -->
+  <text x="52" y="54" font-family="Georgia, 'Times New Roman', serif"
+        font-size="30" font-weight="400" fill="#141413">Three-Phase Blackboard Consensus</text>
+  <text x="52" y="82" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="18" fill="#6C6A64">ZERO WRITES · MARKDOWN EXCLUDED · UNANIMOUS PEER SIGN-OFF</text>
+
+  <!-- Step 0: Read-Only Repo -->
+  <g transform="translate(52 114)">
+    <rect x="0" y="0" width="214" height="132" rx="16" fill="#181715" stroke="#2D2A26" stroke-width="2"/>
+    <text x="107" y="42" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" font-weight="600" fill="#F0B49E">SOURCE</text>
+    <text x="107" y="76" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="22" font-weight="600" fill="#FAF9F5">Local Repo</text>
+    <text x="107" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="18" fill="#A09D96">Read-Only Scope</text>
+  </g>
+
+  <!-- Arrow 0 -> 1 -->
+  <path d="M276 180 H314" stroke="#CC785C" stroke-width="3" stroke-linecap="round"/>
+  <path d="M306 171 L316 180 L306 189" fill="none" stroke="#CC785C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase 1 -->
+  <g transform="translate(326 114)">
+    <rect x="0" y="0" width="250" height="132" rx="16" fill="#FAF9F5" stroke="#CC785C" stroke-width="2"/>
+    <rect x="0" y="0" width="250" height="10" rx="5" fill="#CC785C"/>
+    <text x="125" y="44" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" font-weight="600" fill="#8C432B">PHASE 1</text>
+    <text x="125" y="76" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="22" font-weight="600" fill="#141413">Deep Audit</text>
+    <text x="125" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="18" fill="#6C6A64">ConsensusReport</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M586 180 H624" stroke="#2D7A6C" stroke-width="3" stroke-linecap="round"/>
+  <path d="M616 171 L626 180 L616 189" fill="none" stroke="#2D7A6C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase 2 -->
+  <g transform="translate(636 114)">
+    <rect x="0" y="0" width="250" height="132" rx="16" fill="#FAF9F5" stroke="#2D7A6C" stroke-width="2"/>
+    <rect x="0" y="0" width="250" height="10" rx="5" fill="#2D7A6C"/>
+    <text x="125" y="44" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" font-weight="600" fill="#1F5C51">PHASE 2</text>
+    <text x="125" y="76" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="22" font-weight="600" fill="#141413">Action Plan</text>
+    <text x="125" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="18" fill="#6C6A64">ImplementationPlan</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M896 180 H934" stroke="#B87324" stroke-width="3" stroke-linecap="round"/>
+  <path d="M926 171 L936 180 L926 189" fill="none" stroke="#B87324" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase 3 -->
+  <g transform="translate(946 114)">
+    <rect x="0" y="0" width="202" height="132" rx="16" fill="#FAF9F5" stroke="#B87324" stroke-width="2"/>
+    <rect x="0" y="0" width="202" height="10" rx="5" fill="#B87324"/>
+    <text x="101" y="44" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" font-weight="600" fill="#7C4D14">PHASE 3</text>
+    <text x="101" y="76" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="22" font-weight="600" fill="#141413">Playbook</text>
+    <text x="101" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="18" fill="#6C6A64">Kit &amp; SKILL.md</text>
+  </g>
+
+  <!-- Bottom shared consensus loop bar -->
+  <g transform="translate(52 276)">
+    <rect x="0" y="0" width="1096" height="54" rx="14" fill="#EFE9DE" stroke="#D9CFC2" stroke-width="1.5"/>
+    <text x="548" y="34" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="20" font-weight="600" fill="#252523">
+      Each Phase:  Blind R1  →  Cross-Critique R2  →  Revision R3..N  →  Strict DISAGREE Gate  →  Unanimous Sign-Off
+    </text>
+  </g>
+</svg>

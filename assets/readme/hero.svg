@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="360" viewBox="0 0 1200 360"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Cairensus</title>
+  <desc id="desc">Local-first, read-only, neutral-codename multi-model audit, planning, and playbook engine with a live blackboard consensus console.</desc>
+
+  <!-- Warm editorial canvas -->
+  <rect width="1200" height="360" rx="26" fill="#FAF9F5" stroke="#E6DFD8" stroke-width="2"/>
+  <rect x="0" y="0" width="1200" height="8" rx="4" fill="#CC785C"/>
+
+  <!-- Left: Radial brand mark + Title + Value + Tags -->
+  <g id="title-block" transform="translate(56 48)">
+    <!-- Radial mark -->
+    <g transform="translate(0 0)">
+      <rect x="0" y="0" width="52" height="52" rx="14" fill="#F5F0E8" stroke="#E6DFD8" stroke-width="1.8"/>
+      <circle cx="26" cy="26" r="5" fill="#CC785C"/>
+      <path d="M26 10V16M26 36V42M10 26H16M36 26H42M14.7 14.7L19 19M33 33L37.3 37.3M37.3 14.7L33 19M19 33L14.7 37.3"
+            stroke="#141413" stroke-width="2.6" stroke-linecap="round"/>
+    </g>
+    <text x="68" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" font-weight="600" fill="#8C432B" letter-spacing="1.4">V1.0.0 · LOCAL-FIRST</text>
+
+    <!-- Editorial Title -->
+    <text x="0" y="128" font-family="Georgia, 'Times New Roman', serif"
+          font-size="68" font-weight="400" fill="#141413" letter-spacing="-1.5">Cairensus</text>
+
+    <!-- Concise 2-line value proposition -->
+    <text x="0" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="24" font-weight="400" fill="#3D3D3A">Multi-model code audit, planning</text>
+    <text x="0" y="208" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+          font-size="24" font-weight="400" fill="#3D3D3A">&amp; playbook consensus engine.</text>
+
+    <!-- 3 concise pill tags -->
+    <g transform="translate(0 240)">
+      <rect x="0" y="0" width="184" height="36" rx="18" fill="#E5F1EE" stroke="#2D7A6C" stroke-opacity="0.35" stroke-width="1.5"/>
+      <text x="92" y="24" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            font-size="18" font-weight="600" fill="#1F5C51">Read-Only</text>
+
+      <rect x="198" y="0" width="212" height="36" rx="18" fill="#F7E9E3" stroke="#CC785C" stroke-opacity="0.35" stroke-width="1.5"/>
+      <text x="304" y="24" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            font-size="18" font-weight="600" fill="#8C432B">Blind Codenames</text>
+
+      <rect x="424" y="0" width="186" height="36" rx="18" fill="#F6EAD9" stroke="#B87324" stroke-opacity="0.35" stroke-width="1.5"/>
+      <text x="517" y="24" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            font-size="18" font-weight="600" fill="#7C4D14">Sign-Off Loop</text>
+    </g>
+  </g>
+
+  <!-- Right: Project-native dark consensus console specimen -->
+  <g id="project-proof" transform="translate(696 42)">
+    <rect x="0" y="0" width="452" height="278" rx="18" fill="#181715" stroke="#2D2A26" stroke-width="2"/>
+
+    <!-- Window chrome -->
+    <rect x="0" y="0" width="452" height="44" rx="18" fill="#21201D"/>
+    <rect x="0" y="26" width="452" height="18" fill="#21201D"/>
+    <circle cx="24" cy="22" r="5.5" fill="#CC785C"/>
+    <circle cx="42" cy="22" r="5.5" fill="#E8A55A"/>
+    <circle cx="60" cy="22" r="5.5" fill="#5DB872"/>
+    <text x="82" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" fill="#D8D4CC">Blackboard · Consensus</text>
+
+    <!-- 3-Phase Stepper inside console -->
+    <g transform="translate(24 64)">
+      <rect x="0" y="0" width="124" height="34" rx="8" fill="#1F2E28" stroke="#5DB872" stroke-opacity="0.5" stroke-width="1.4"/>
+      <text x="62" y="23" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            font-size="18" font-weight="600" fill="#9AD9A8">1. Audit ✓</text>
+
+      <text x="134" y="23" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#78756E">→</text>
+
+      <rect x="148" y="0" width="118" height="34" rx="8" fill="#1F2E28" stroke="#5DB872" stroke-opacity="0.5" stroke-width="1.4"/>
+      <text x="207" y="23" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            font-size="18" font-weight="600" fill="#9AD9A8">2. Plan ✓</text>
+
+      <text x="276" y="23" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#78756E">→</text>
+
+      <rect x="290" y="0" width="114" height="34" rx="8" fill="#2A221C" stroke="#CC785C" stroke-opacity="0.7" stroke-width="1.4"/>
+      <text x="347" y="23" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            font-size="18" font-weight="600" fill="#F0B49E">3. Kit ✓</text>
+    </g>
+
+    <!-- Mini consensus matrix rows -->
+    <g transform="translate(24 118)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">
+      <text x="0" y="20" fill="#A09D96">ID</text>
+      <text x="164" y="20" fill="#CC785C">Atlas</text>
+      <text x="252" y="20" fill="#5DB8A6">Nova</text>
+      <text x="334" y="20" fill="#E8A55A">Orion</text>
+      <line x1="0" y1="30" x2="404" y2="30" stroke="#2D2A26" stroke-width="1.5"/>
+
+      <text x="0" y="58" fill="#FAF9F5">C-01</text>
+      <text x="180" y="58" fill="#5DB872">✓</text>
+      <text x="266" y="58" fill="#5DB872">✓</text>
+      <text x="352" y="58" fill="#5DB872">✓</text>
+
+      <text x="0" y="92" fill="#FAF9F5">S-02</text>
+      <text x="180" y="92" fill="#5DB872">✓</text>
+      <text x="266" y="92" fill="#5DB872">✓</text>
+      <text x="352" y="92" fill="#5DB872">✓</text>
+
+      <text x="0" y="126" fill="#FAF9F5">SK-01</text>
+      <text x="180" y="126" fill="#5DB872">✓</text>
+      <text x="266" y="126" fill="#5DB872">✓</text>
+      <text x="352" y="126" fill="#5DB872">✓</text>
+    </g>
+
+    <!-- Bottom telemetry strip -->
+    <rect x="24" y="252" width="404" height="10" rx="5" fill="#252320"/>
+    <rect x="24" y="252" width="142" height="10" rx="5" fill="#CC785C"/>
+    <rect x="170" y="252" width="142" height="10" rx="5" fill="#5DB8A6"/>
+    <rect x="316" y="252" width="112" height="10" rx="5" fill="#E8A55A"/>
+  </g>
+</svg>
