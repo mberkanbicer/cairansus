@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from consensus.config import find_agy_bin
+from consensus.config import AgentPersona, find_agy_bin
 from consensus.mcp_readonly import ReadOnlyRepoServer
 from consensus.providers.base import (
     AuthStatus,
@@ -256,8 +256,29 @@ def _parse_agy_usage(stdout: str) -> UsageMetrics | None:
     cache_read = int(usage.get("cache_read_tokens") or 0)
     total_tokens = int(usage.get("total_tokens") or (input_tokens + output_tokens))
     context_window = int(envelope.get("context_window") or _AGY_DEFAULT_CONTEXT_WINDOW)
+
+    last_step_input = 0
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("{") or "step_update" not in stripped:
+            continue
+        try:
+            obj = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ev_type, inner = _unwrap_agy_event(obj)
+        if ev_type == "step_update" and str(inner.get("step_type") or "").lower() == "agent_response":
+            step_usage = inner.get("usage")
+            if isinstance(step_usage, dict) and step_usage.get("input_tokens"):
+                val = int(step_usage["input_tokens"])
+                if val > 0:
+                    last_step_input = val
+
+    occupancy = last_step_input if last_step_input > 0 else input_tokens
     fill_pct = (
-        min(100.0, round(100.0 * input_tokens / context_window, 1))
+        min(100.0, round(100.0 * occupancy / context_window, 1))
         if context_window > 0
         else None
     )
@@ -342,7 +363,7 @@ class AgyCliProvider(ModelProvider):
             args.extend(["--effort", request.persona.effort])
         return build_windows_cmd(binary, args)
 
-    async def check_auth(self) -> AuthStatus:
+    async def check_auth(self, persona: AgentPersona | None = None) -> AuthStatus:
         binary = self._binary()
         if not binary:
             return AuthStatus(
@@ -460,41 +481,30 @@ class AgyCliProvider(ModelProvider):
             schema_path.write_text(json.dumps(schema_dict), encoding="utf-8")
             cmd = self.build_command(binary, request, schema_path)
 
-            for attempt in range(2):
-                if attempt == 1:
-                    await emit_progress(
-                        request.on_progress,
-                        ProgressEvent(
-                            codename=request.persona.codename,
-                            kind="status",
-                            summary="Boş yanıt alındı, yeniden deneniyor...",
-                        ),
-                    )
-                try:
-                    rc, stdout, stderr = await run_subprocess_streaming(
-                        cmd,
-                        cwd=request.target_dir,
-                        stdin_text=stdin_payload,
-                        timeout_seconds=request.timeout_seconds,
-                        idle_timeout_seconds=request.idle_timeout_seconds,
-                        strip_env_vars=("GEMINI_API_KEY",),
-                        on_stdout_line=_on_line,
-                    )
-                except Exception as exc:
-                    return RunResult(
-                        codename=request.persona.codename,
-                        provider="agy",
-                        model=request.persona.model,
-                        success=False,
-                        parsed_output=None,
-                        raw_stdout="",
-                        raw_stderr="",
-                        duration_seconds=time.monotonic() - started,
-                        error=str(exc),
-                    )
+            try:
+                rc, stdout, stderr = await run_subprocess_streaming(
+                    cmd,
+                    cwd=request.target_dir,
+                    stdin_text=stdin_payload,
+                    timeout_seconds=request.timeout_seconds,
+                    idle_timeout_seconds=request.idle_timeout_seconds,
+                    strip_env_vars=("GEMINI_API_KEY",),
+                    on_stdout_line=_on_line,
+                )
+            except Exception as exc:
+                return RunResult(
+                    codename=request.persona.codename,
+                    provider="agy",
+                    model=request.persona.model,
+                    success=False,
+                    parsed_output=None,
+                    raw_stdout="",
+                    raw_stderr="",
+                    duration_seconds=time.monotonic() - started,
+                    error=str(exc),
+                )
 
-                if rc != 0:
-                    break
+            if rc == 0:
                 try:
                     parsed = _extract_agy_candidate(stdout, request.output_schema)
                     return RunResult(
@@ -510,15 +520,6 @@ class AgyCliProvider(ModelProvider):
                     )
                 except ValueError as exc:
                     last_parse_err = exc
-                    env = _find_agy_result_envelope(stdout)
-                    is_empty_success = (
-                        env is not None
-                        and env.get("status") == "SUCCESS"
-                        and not str(env.get("response") or "").strip()
-                    )
-                    if is_empty_success and attempt == 0:
-                        continue
-                    break
 
         usage = _parse_agy_usage(stdout)
         duration = time.monotonic() - started

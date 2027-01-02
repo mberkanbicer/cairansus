@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from consensus.config import find_codex_bin
+from consensus.config import AgentPersona, find_codex_bin
 from consensus.providers.base import (
     AuthStatus,
     ModelProvider,
@@ -333,7 +333,7 @@ class CodexCliProvider(ModelProvider):
         args.append("-")
         return _build_codex_invocation(binary, args)
 
-    async def check_auth(self) -> AuthStatus:
+    async def check_auth(self, persona: AgentPersona | None = None) -> AuthStatus:
         binary = self._binary()
         if not binary:
             return AuthStatus(

@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
+import os
 import subprocess
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from consensus import __version__
-from consensus.audit_profiles import get_audit_profiles
+from consensus.audit_profiles import SUPPORTED_LANGS, get_audit_profiles
 from consensus.cli_discovery import discover_installed_clis
 from consensus.config import (
     DEFAULT_TEAM,
@@ -42,7 +44,7 @@ from consensus.renderers import render_session_bundle_markdown
 
 DEFAULT_MODEL_HINTS: dict[ProviderKind, list[str]] = {
     "claude": ["claude-opus-5-6", "opus", "sonnet", "haiku"],
-    "codex": ["gpt-6.3-astra", "gpt-5-codex", "o3"],
+    "codex": ["gpt-6.3-astra", "gpt-5-codex", "o3", "gpt-4.1"],
     "agy": [
         "gemini-4-neon-medium",
         "gemini-4-neon-high",
@@ -50,8 +52,27 @@ DEFAULT_MODEL_HINTS: dict[ProviderKind, list[str]] = {
         "gemini-4-neon-xhigh",
         "gemini-4-carbon-medium",
         "gemini-4-hydrogen-medium",
+        "gemini-2.5-pro",
     ],
 }
+
+_OPEN_QUESTION_NOTE_TEMPLATES: dict[str, str] = {
+    "tr": "Açık Soru Yanıtı — Soru: {q} | Yanıt: {a}",
+    "en": "Open Question Answer — Q: {q} | A: {a}",
+    "fr": "Réponse Question Ouverte — Q : {q} | R : {a}",
+    "de": "Antwort auf offene Frage — F: {q} | A: {a}",
+    "sv": "Svar på öppen fråga — F: {q} | S: {a}",
+    "ru": "Ответ на открытый вопрос — В: {q} | О: {a}",
+    "zh": "开放问题回答 — 问题：{q} | 回答：{a}",
+    "hi": "खुले प्रश्न का उत्तर — प्रश्न: {q} | उत्तर: {a}",
+}
+
+_NON_RETRYABLE_ROUND_TYPES = frozenset({
+    "synthesis",
+    "report_signoff",
+    "plan_signoff",
+    "playbook_signoff",
+})
 
 PROVIDER_LABELS: dict[ProviderKind, str] = {
     "claude": "Claude Subscription",
@@ -217,18 +238,39 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        await db.open()
         await db.init()
-        yield
-        for task in list(running_tasks.values()):
-            task.cancel()
-        if running_tasks:
-            await asyncio.gather(*running_tasks.values(), return_exceptions=True)
+        try:
+            yield
+        finally:
+            for task in list(running_tasks.values()):
+                task.cancel()
+            if running_tasks:
+                await asyncio.gather(*running_tasks.values(), return_exceptions=True)
+            await db.close()
 
     app = FastAPI(
         title="Cairensus API",
         version=__version__,
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def _optional_bearer_auth(request: Request, call_next):
+        expected = os.environ.get("CAIRENSUS_API_TOKEN", "").strip()
+        if expected and request.url.path.startswith("/api/") and request.url.path != "/api/health":
+            auth_hdr = request.headers.get("authorization", "")
+            provided = (
+                auth_hdr[7:].strip()
+                if auth_hdr.lower().startswith("bearer ")
+                else request.query_params.get("token", "").strip()
+            )
+            if not provided or not hmac.compare_digest(provided, expected):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Missing or invalid Bearer API token."},
+                )
+        return await call_next(request)
 
     app.add_middleware(
         CORSMiddleware,
@@ -335,10 +377,7 @@ def create_app(
     async def test_team_member(member: AgentPersona) -> dict[str, Any]:
         inst = resolved_factory(member.provider)
         try:
-            if member.provider in ("custom_cli", "openai_api", "anthropic_api", "gemini_api"):
-                status = await inst.check_auth(member)  # type: ignore[call-arg]
-            else:
-                status = await inst.check_auth()
+            status = await inst.check_auth(member)
         except Exception as exc:
             return {"authenticated": False, "detail": str(exc), "binary_path": None}
         return {
@@ -374,8 +413,8 @@ def create_app(
         return {"quotas": quotas}
 
     @app.get("/api/providers/discover-clis")
-    async def discover_clis() -> dict[str, Any]:
-        clis = await asyncio.to_thread(discover_installed_clis)
+    async def discover_clis(lang: str = Query(default="tr")) -> dict[str, Any]:
+        clis = await asyncio.to_thread(discover_installed_clis, lang)
         return {"clis": clis}
 
     @app.get("/api/audit-profiles")
@@ -414,13 +453,20 @@ def create_app(
         current_report = await db.get_latest_artifact(session_id, "analysis_report")
 
         all_sessions = await db.list_sessions()
-        cur_norm = str(target_dir.resolve()).lower()
+        try:
+            cur_norm = str(target_dir.resolve()).lower()
+        except OSError:
+            cur_norm = str(target_dir).lower()
         prev_session: dict[str, Any] | None = None
         prev_report: dict[str, Any] | None = None
         for s in all_sessions:
             if s["id"] == session_id:
                 continue
-            if str(Path(s["target_dir"]).resolve()).lower() != cur_norm:
+            try:
+                other_norm = str(Path(s["target_dir"]).resolve()).lower()
+            except OSError:
+                continue
+            if other_norm != cur_norm:
                 continue
             art = await db.get_latest_artifact(s["id"], "analysis_report")
             if art:
@@ -445,7 +491,10 @@ def create_app(
         session = await db.get_session(session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Oturum bulunamadı.")
-        summary = await asyncio.to_thread(prescan_repository, Path(session["target_dir"]))
+        extra_dirs = [Path(p) for p in (session.get("allowed_extra_dirs") or [])]
+        summary = await asyncio.to_thread(
+            prescan_repository, Path(session["target_dir"]), 50, extra_dirs
+        )
         return {"prescan": summary}
 
     @app.get("/api/sessions")
@@ -478,6 +527,9 @@ def create_app(
                     detail=f"Ek izinli klasör bulunamadı: {cleaned}",
                 )
             resolved_extras.append(str(extra_path.resolve()))
+        lang_norm = (req.language or "tr").strip().lower()
+        if lang_norm not in SUPPORTED_LANGS:
+            lang_norm = "en"
         session = await db.create_session(
             title=req.title,
             target_dir=str(target.resolve()),
@@ -485,7 +537,7 @@ def create_app(
             max_rounds=req.max_rounds,
             team=team,
             allowed_extra_dirs=resolved_extras,
-            language=req.language,
+            language=lang_norm,
         )
         return {"session": session}
 
@@ -602,6 +654,11 @@ def create_app(
                 status_code=400,
                 detail="Yalnızca başarısız kayıtlar yeniden denenebilir.",
             )
+        if target["round_type"] in _NON_RETRYABLE_ROUND_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Sentez veya onay turu kayıtları tekil olarak yeniden denenemez; lütfen sentez işlemini yeniden başlatın.",
+            )
         _spawn(session_id, lambda: orchestrator.retry_failed_agent(session_id, entry_id))
         return {"status": "started", "action": "retry_entry"}
 
@@ -610,13 +667,22 @@ def create_app(
         session_id: str,
         req: StartPlanningRequest | None = None,
     ) -> dict[str, str]:
-        if not await db.get_session(session_id):
+        session = await db.get_session(session_id)
+        if not session:
             raise HTTPException(status_code=404, detail="Oturum bulunamadı.")
         if not await db.get_latest_artifact(session_id, "analysis_report"):
             raise HTTPException(
                 status_code=400,
                 detail="Planlama fazına geçmeden önce ortak analiz raporu oluşturulmalıdır.",
             )
+        existing = running_tasks.get(session_id)
+        if existing and not existing.done():
+            raise HTTPException(
+                status_code=409,
+                detail="Bu oturumda zaten devam eden bir işlem var.",
+            )
+        lang_code = str(session.get("language") or "tr").strip().lower()
+        qa_template = _OPEN_QUESTION_NOTE_TEMPLATES.get(lang_code, _OPEN_QUESTION_NOTE_TEMPLATES["en"])
         if req is not None:
             for qa in req.open_question_answers:
                 ans = qa.answer.strip()
@@ -625,7 +691,7 @@ def create_app(
                         session_id=session_id,
                         phase="planning",
                         round_number=0,
-                        content=f"Açık Soru Yanıtı — Soru: {qa.question.strip()} | Yanıt: {ans}",
+                        content=qa_template.format(q=qa.question.strip(), a=ans),
                     )
                     await event_bus.publish(session_id, "note_added", {"note": note})
             if req.extra_guidance and req.extra_guidance.strip():
@@ -840,6 +906,7 @@ def create_app(
                 plan_artifact=implementation_plan,
                 playbook_artifact=project_playbook,
                 telemetry=telemetry,
+                language=str(session.get("language") or "tr"),
             )
             return PlainTextResponse(
                 content=markdown,

@@ -21,23 +21,6 @@ interface LiveProgressPanelProps {
   isRunning: boolean
 }
 
-const ROUND_LABELS: Record<string, string> = {
-  blind_review: 'Tur 1 · Kör İnceleme',
-  cross_critique: 'Tur 2 · Çapraz Eleştiri',
-  revision: 'Savunma & Revizyon',
-  plan_blind: 'Plan Tur 1 · Bağımsız Öneri',
-  plan_critique: 'Plan Tur 2 · Çapraz Değerlendirme',
-  plan_revision: 'Plan Savunma & Revizyon',
-  disagreement_resolution: 'Alternatif Sentez Turu',
-  synthesis: 'Sentez',
-  report_signoff: 'Rapor Onay Turu',
-  plan_signoff: 'Plan Onay Turu',
-  playbook_blind: 'Kit Tur 1 · Bağımsız Öneri',
-  playbook_critique: 'Kit Tur 2 · Çapraz Değerlendirme',
-  playbook_revision: 'Kit Savunma & Revizyon',
-  playbook_signoff: 'Kit Onay Turu',
-}
-
 // Warm dark-surface accents per DESIGN.md dark product cards (6 tones for expanded rosters)
 const DARK_DOTS = ['#cc785c', '#5db8a6', '#e8a55a', '#d17a83', '#89a870', '#a8a299']
 
@@ -56,16 +39,20 @@ function EventIcon({ kind }: { kind: string }) {
   }
 }
 
-function formatElapsed(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0s'
+function formatElapsed(
+  seconds: number,
+  unitS: string,
+  unitM: string
+): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return `0${unitS}`
   const s = Math.floor(seconds)
-  if (s < 60) return `${s}s`
-  return `${Math.floor(s / 60)}dk ${s % 60}s`
+  if (s < 60) return `${s}${unitS}`
+  return `${Math.floor(s / 60)}${unitM} ${s % 60}${unitS}`
 }
 
-function formatEventTime(iso: string): string {
+function formatEventTime(iso: string, locale: string): string {
   try {
-    return new Date(iso).toLocaleTimeString('tr-TR', {
+    return new Date(iso).toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -80,7 +67,7 @@ export function LiveProgressPanel({
   teamCodenames,
   isRunning,
 }: LiveProgressPanelProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [collapsed, setCollapsed] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -98,6 +85,11 @@ export function LiveProgressPanel({
   const doneCount = agents.filter((a) => a.status !== 'running').length
   const totalCount = Math.max(agents.length, teamCodenames.length)
   const refAgent = agents[0]
+  const roundTypeKey = refAgent ? `feed.round.${refAgent.round_type}` : ''
+  const localizedRoundType =
+    refAgent && t(roundTypeKey) !== roundTypeKey
+      ? t(roundTypeKey)
+      : refAgent?.round_type ?? ''
   const roundLabel = refAgent
     ? `${
         refAgent.phase === 'analysis'
@@ -108,7 +100,7 @@ export function LiveProgressPanel({
       } · ${
         refAgent.round_type === 'synthesis' && refAgent.attempt && refAgent.max_attempts
           ? t('live.synthesisAttempt', { attempt: refAgent.attempt, max: refAgent.max_attempts })
-          : ROUND_LABELS[refAgent.round_type] ?? refAgent.round_type
+          : localizedRoundType
       } (${t('sidebar.roundShort', { round: refAgent.round_number })})`
     : t('live.runningFallback')
 
@@ -191,7 +183,7 @@ export function LiveProgressPanel({
                       <>
                         <span className="inline-flex items-center gap-0.5">
                           <Clock className="h-2.5 w-2.5" />
-                          {formatElapsed(elapsedSec)}
+                          {formatElapsed(elapsedSec, t('feed.unitS'), t('feed.unitM'))}
                         </span>
                         <span className="rounded bg-[#252320] px-1.5 py-0.5 text-[#faf9f5]">
                           {t('live.steps', { count: ag.step_count })}
@@ -244,7 +236,7 @@ export function LiveProgressPanel({
                           >
                             <EventIcon kind={ev.kind} />
                             <span className="shrink-0 text-[9px] text-[#78756e]">
-                              {formatEventTime(ev.timestamp)}
+                              {formatEventTime(ev.timestamp, locale)}
                             </span>
                             <span className="min-w-0 flex-1 truncate text-[#d8d4cc]" title={ev.summary}>
                               {ev.summary}

@@ -194,7 +194,7 @@ async def test_active_passive_two_of_three_team(tmp_path: Path) -> None:
     )
     await orch.run_analysis_cycle(session["id"])
     entries = await db.list_entries(session["id"], phase="analysis")
-    assert len(entries) == 7  # 2 agents * 3 rounds + 1 peer sign-off entry
+    assert len(entries) == 8  # 2 agents * 3 rounds + 1 synthesis + 1 peer sign-off entry
     assert {e["codename"] for e in entries} == {"Atlas", "Nova"}
     updated = await db.get_session(session["id"])
     assert updated is not None and updated["status"] == "awaiting_approval"
@@ -224,7 +224,7 @@ async def test_four_member_expanded_team(tmp_path: Path) -> None:
     )
     await orch.run_analysis_cycle(session["id"])
     entries = await db.list_entries(session["id"], phase="analysis")
-    assert len(entries) == 15  # 4 agents * 3 rounds + 3 peer sign-off entries
+    assert len(entries) == 16  # 4 agents * 3 rounds + 1 synthesis + 3 peer sign-off entries
     assert {e["codename"] for e in entries} == set(names)
     updated = await db.get_session(session["id"])
     assert updated is not None and updated["status"] == "awaiting_approval"
@@ -251,14 +251,12 @@ async def test_solo_one_member_team_skips_cross_critique(tmp_path: Path) -> None
     )
     await orch.run_analysis_cycle(session["id"])
     entries = await db.list_entries(session["id"], phase="analysis")
-    assert len(entries) == 1
-    assert entries[0]["round_type"] == "blind_review"
+    assert [e["round_type"] for e in entries] == ["blind_review", "synthesis"]
     assert await db.get_latest_artifact(session["id"], "analysis_report") is not None
 
     await orch.run_planning_cycle(session["id"])
     plan_entries = await db.list_entries(session["id"], phase="planning")
-    assert len(plan_entries) == 1
-    assert plan_entries[0]["round_type"] == "plan_blind"
+    assert [e["round_type"] for e in plan_entries] == ["plan_blind", "synthesis"]
     assert await db.get_latest_artifact(session["id"], "implementation_plan") is not None
 
 

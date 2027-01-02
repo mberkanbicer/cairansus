@@ -114,7 +114,7 @@ class ModelProvider(ABC):
     provider_kind: ProviderKind
 
     @abstractmethod
-    async def check_auth(self) -> AuthStatus:
+    async def check_auth(self, persona: AgentPersona | None = None) -> AuthStatus:
         """Check whether the CLI binary is installed and signed in."""
 
     async def fetch_quota(self) -> QuotaSnapshot | None:

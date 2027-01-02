@@ -101,10 +101,13 @@ class CustomCliProvider(ModelProvider):
         ]
         stdin_text = None if uses_prompt_placeholder else full_prompt
 
+        win_cmd_limit = (
+            7_000 if binary.lower().endswith((".cmd", ".bat")) else 24_000
+        )
         if (
             uses_prompt_placeholder
             and sys.platform == "win32"
-            and sum(len(a) for a in expanded_args) > 24_000
+            and sum(len(a) for a in expanded_args) > win_cmd_limit
         ):
             filtered_args: list[str] = []
             short_prompt_flags = {"-p", "-t", "-x", "--message", "--prompt"}

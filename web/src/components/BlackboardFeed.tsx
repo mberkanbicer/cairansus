@@ -100,40 +100,31 @@ function entryMatchesItemId(entry: BlackboardEntry, itemId: string): boolean {
   return false
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  bug: 'Bug',
-  security: 'Güvenlik',
-  architecture: 'Mimari',
-  performance: 'Performans',
-  maintainability: 'Bakım',
-  missing_feature: 'Eksik Özellik',
-  placeholder_mock: 'Placeholder/Mock',
-  incomplete_impl: 'Eksik/Hatalı',
-  gray_area: 'Gri Alan',
-  improvement: 'İyileştirme',
+const NON_RETRYABLE_ROUND_TYPES = new Set([
+  'synthesis',
+  'report_signoff',
+  'plan_signoff',
+  'playbook_signoff',
+])
+
+type TranslateFn = (key: string, params?: Record<string, string | number>) => string
+
+function labelCategory(cat: string, t: TranslateFn): string {
+  const key = `feed.cat.${cat}`
+  const val = t(key)
+  return val !== key ? val : cat
 }
 
-const LEAD_KIND_LABELS: Record<string, string> = {
-  todo_fixme: 'TODO/FIXME',
-  placeholder_mock: 'Placeholder/Mock',
-  not_implemented: 'NotImplemented',
-  empty_error_handler: 'Boş Hata Yakalama',
+function labelLeadKind(kind: string, t: TranslateFn): string {
+  const key = `feed.lead.${kind}`
+  const val = t(key)
+  return val !== key ? val : kind
 }
 
-const ROUND_TYPE_LABELS: Record<string, string> = {
-  blind_review: 'Kör İnceleme',
-  cross_critique: 'Çapraz Eleştiri',
-  revision: 'Savunma & Revizyon',
-  plan_blind: 'Plan · Bağımsız Öneri',
-  plan_critique: 'Plan · Çapraz Değerlendirme',
-  plan_revision: 'Plan · Savunma & Revizyon',
-  disagreement_resolution: 'Alternatif Sentez',
-  report_signoff: 'Rapor Onay Turu',
-  plan_signoff: 'Plan Onay Turu',
-  playbook_blind: 'Kit · Bağımsız Öneri',
-  playbook_critique: 'Kit · Çapraz Değerlendirme',
-  playbook_revision: 'Kit · Savunma & Revizyon',
-  playbook_signoff: 'Kit Onay Turu',
+function labelRoundType(rtype: string, t: TranslateFn): string {
+  const key = `feed.round.${rtype}`
+  const val = t(key)
+  return val !== key ? val : rtype
 }
 
 function formatTokens(n: number | null | undefined): string {
@@ -143,20 +134,23 @@ function formatTokens(n: number | null | undefined): string {
   return String(n)
 }
 
-function formatDuration(seconds: number | null | undefined): string {
+function formatDuration(seconds: number | null | undefined, t: TranslateFn): string {
   const s = Math.max(0, Math.round(seconds ?? 0))
-  if (s < 60) return `${s}s`
+  const uS = t('feed.unitS')
+  const uM = t('feed.unitM')
+  const uH = t('feed.unitH')
+  if (s < 60) return `${s}${uS}`
   const mins = Math.floor(s / 60)
   const rem = s % 60
-  if (mins < 60) return `${mins}dk ${String(rem).padStart(2, '0')}s`
+  if (mins < 60) return `${mins}${uM} ${String(rem).padStart(2, '0')}${uS}`
   const hrs = Math.floor(mins / 60)
   const remMins = mins % 60
-  return `${hrs}sa ${String(remMins).padStart(2, '0')}dk`
+  return `${hrs}${uH} ${String(remMins).padStart(2, '0')}${uM}`
 }
 
-function formatTime(iso: string): string {
+function formatTime(iso: string, locale: string): string {
   try {
-    return new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
   } catch {
     return ''
   }
@@ -195,10 +189,14 @@ function stanceBadge(stance: string): string {
   }
 }
 
-function entryToChatMarkdown(entry: BlackboardEntry): string {
+function entryToChatMarkdown(entry: BlackboardEntry, t: TranslateFn): string {
   const payload = entry.payload
   if (!entry.success || !payload) {
-    return `**Hata:** ${entry.error ?? 'Bilinmeyen hata'}`
+    return `**${t('feed.errorPrefix')}:** ${entry.error ?? t('feed.unknownError')}`
+  }
+
+  if (entry.round_type === 'synthesis') {
+    return String(payload.executive_summary ?? payload.summary ?? t('feed.synthesisDraftReady'))
   }
 
   const parts: string[] = []
@@ -213,10 +211,10 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
           const ev = Array.isArray(f.evidence) && f.evidence.length > 0
             ? ` (${f.evidence.map((e: any) => `\`${e.file_path}:${e.line_range}\``).join(', ')})`
             : ''
-          const catLabel = CATEGORY_LABELS[f.category] ?? f.category
+          const catLabel = labelCategory(f.category, t)
           const extra = [
-            f.root_cause ? `\n  - *Kök Neden:* ${f.root_cause}` : '',
-            f.suggested_fix ? `\n  - *Önerilen Çözüm:* ${f.suggested_fix}` : '',
+            f.root_cause ? `\n  - *${t('feed.rootCause')}:* ${f.root_cause}` : '',
+            f.suggested_fix ? `\n  - *${t('feed.suggestedFix')}:* ${f.suggested_fix}` : '',
           ].join('')
           return `- **${f.id}** \`${f.severity}\` · \`${catLabel}\` — **${f.title}**: ${f.description}${ev}${extra}`
         })
@@ -237,7 +235,7 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
       payload.critiques
         .map((c: any) => {
           const id = c.target_finding_id ?? c.target_step_id ?? c.target_item_id
-          const sug = c.suggested_change ? ` _Öneri: ${c.suggested_change}_` : ''
+          const sug = c.suggested_change ? ` _${t('feed.suggestion')}: ${c.suggested_change}_` : ''
           return `- **@${c.target_agent}** (\`${id}\` · \`${c.stance}\`): ${c.rationale}${sug}`
         })
         .join('\n')
@@ -255,8 +253,8 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
     )
     parts.push(
       payload.ready_for_consensus
-        ? '**✓ Uzlaşıya hazırım.**'
-        : `Açık maddeler var (${payload.unresolved_items?.length ?? 0}).`
+        ? t('feed.readyChat')
+        : t('feed.openItemsChat', { count: payload.unresolved_items?.length ?? 0 })
     )
   }
 
@@ -268,26 +266,28 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
             ? res.hybrid_alternatives
                 .map(
                   (alt: any) =>
-                    `  - ${alt.recommended ? '★ **' + alt.label + ' (Önerilen)**' : '**' + alt.label + '**'}: ${alt.description}`
+                    `  - ${
+                      alt.recommended
+                        ? `★ **${alt.label} (${t('feed.recommendedBadge')})**`
+                        : `**${alt.label}**`
+                    }: ${alt.description}`
                 )
                 .join('\n')
             : ''
-          return `### ${res.topic_id} — ${res.topic_title}\n${res.conflicting_positions_summary}\n${alts}\n\n**Önerilen Sentez:** ${res.recommended_synthesis}`
+          return `### ${res.topic_id} — ${res.topic_title}\n${res.conflicting_positions_summary}\n${alts}\n\n**${t('feed.recommendedSynthesis')}:** ${res.recommended_synthesis}`
         })
         .join('\n\n')
     )
     parts.push(
       payload.ready_for_consensus
-        ? '**✓ Hibrit sentez ile uzlaşıya hazırım.**'
-        : `Kalan engeller: ${payload.remaining_blockers?.length ?? 0}`
+        ? t('feed.hybridReadyChat')
+        : t('feed.remainingBlockers', { count: payload.remaining_blockers?.length ?? 0 })
     )
   }
 
   if (entry.round_type === 'report_signoff' || entry.round_type === 'plan_signoff' || entry.round_type === 'playbook_signoff') {
     const approved = Boolean(payload.approved)
-    parts.push(
-      approved ? '**✓ Sentez taslağını onaylıyorum.**' : '**↻ Revize isteklerim var (onay verilmedi):**'
-    )
+    parts.push(approved ? t('feed.approvedChat') : t('feed.revisionReqChat'))
     if (Array.isArray(payload.revision_requests) && payload.revision_requests.length > 0) {
       parts.push(payload.revision_requests.map((r: string) => `- ${r}`).join('\n'))
     }
@@ -296,7 +296,7 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
       payload.praise_or_confirmed_points.length > 0
     ) {
       parts.push(
-        '**Doğrulanan noktalar:**\n' +
+        `**${t('feed.confirmedPoints')}:**\n` +
           payload.praise_or_confirmed_points.map((p: string) => `- ${p}`).join('\n')
       )
     }
@@ -305,9 +305,9 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
   const playbookTasks = payload.task_list ?? payload.updated_task_list ?? payload.missing_tasks
   if (Array.isArray(playbookTasks) && playbookTasks.length > 0) {
     parts.push(
-      '**Görevler:**\n' +
+      `**${t('feed.tasksHeading')}:**\n` +
         playbookTasks
-          .map((t: any) => `- **${t.id}** \`${t.priority}\` — **${t.title}**: ${t.description}`)
+          .map((item: any) => `- **${item.id}** \`${item.priority}\` — **${item.title}**: ${item.description}`)
           .join('\n')
     )
   }
@@ -315,7 +315,7 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
   const playbookRules = payload.project_rules ?? payload.updated_rules ?? payload.missing_rules
   if (Array.isArray(playbookRules) && playbookRules.length > 0) {
     parts.push(
-      '**Kurallar:**\n' +
+      `**${t('feed.rulesHeading')}:**\n` +
         playbookRules.map((r: any) => `- **${r.id}** — **${r.title}**: ${r.rule}`).join('\n')
     )
   }
@@ -323,7 +323,7 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
   const playbookSkills = payload.recommended_skills ?? payload.updated_skills ?? payload.missing_skills
   if (Array.isArray(playbookSkills) && playbookSkills.length > 0) {
     parts.push(
-      '**Önerilen Skiller:**\n' +
+      `**${t('feed.skillsHeading')}:**\n` +
         playbookSkills.map((sk: any) => `- **${sk.id}** (\`${sk.slug}\`) — **${sk.name}**: ${sk.purpose}`).join('\n')
     )
   }
@@ -331,7 +331,7 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
   const playbookWorkflows = payload.project_workflows ?? payload.updated_workflows
   if (Array.isArray(playbookWorkflows) && playbookWorkflows.length > 0) {
     parts.push(
-      '**İş Akışları:**\n' +
+      `**${t('feed.workflowsHeading')}:**\n` +
         playbookWorkflows.map((wf: any) => `- **${wf.id}** — **${wf.title}** (${wf.when_to_use ?? '-'})`).join('\n')
     )
   }
@@ -339,32 +339,38 @@ function entryToChatMarkdown(entry: BlackboardEntry): string {
   const playbookTech = payload.tech_stack ?? payload.updated_tech_stack
   if (Array.isArray(playbookTech) && playbookTech.length > 0) {
     parts.push(
-      '**Teknoloji Listesi:**\n' +
-        playbookTech.map((t: any) => `- **${t.name}** (\`${t.category}\`): ${t.purpose}`).join('\n')
+      `**${t('feed.techHeading')}:**\n` +
+        playbookTech.map((item: any) => `- **${item.name}** (\`${item.category}\`): ${item.purpose}`).join('\n')
     )
   }
 
   const playbookChecklists = payload.checklists ?? payload.updated_checklists
   if (Array.isArray(playbookChecklists) && playbookChecklists.length > 0) {
     parts.push(
-      '**Kontrol Listeleri:**\n' +
+      `**${t('feed.checklistsHeading')}:**\n` +
         playbookChecklists
-          .map((g: any) => `- **${g.name}** (${Array.isArray(g.items) ? g.items.length : 0} madde)`)
+          .map((g: any) => `- **${g.name}** (${Array.isArray(g.items) ? g.items.length : 0} ${t('feed.itemsUnit')})`)
           .join('\n')
     )
   }
 
-  return parts.join('\n\n') || '_Boş yanıt_'
+  return parts.join('\n\n') || t('feed.emptyResponse')
 }
 
 function UsagePill({ usage }: { usage: UsageMetrics | null | undefined }) {
+  const { t } = useI18n()
   if (!usage) return null
   const fillPct = usage.context_fill_pct
   return (
     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
       <span
         className="rounded border border-[#e6dfd8] bg-[#f5f0e8] px-1.5 py-0.5 text-[#3d3d3a]"
-        title={`Girdi: ${usage.input_tokens} | Çıktı: ${usage.output_tokens} | Önbellek: ${usage.cache_read_tokens} | Düşünme: ${usage.thinking_tokens}`}
+        title={t('feed.usageTooltip', {
+          input: usage.input_tokens,
+          output: usage.output_tokens,
+          cache: usage.cache_read_tokens,
+          thinking: usage.thinking_tokens,
+        })}
       >
         {formatTokens(usage.total_tokens)} tok
       </span>
@@ -377,14 +383,18 @@ function UsagePill({ usage }: { usage: UsageMetrics | null | undefined }) {
               ? 'border-[#d4a017]/35 bg-[#f6ead9] text-[#7c4d14]'
               : 'border-[#5db872]/35 bg-[#e6f3e9] text-[#286336]'
           }`}
-          title={usage.context_window ? `Context penceresi: ${formatTokens(usage.context_window)}` : undefined}
+          title={
+            usage.context_window
+              ? t('feed.contextWindowTip', { window: formatTokens(usage.context_window) })
+              : undefined
+          }
         >
           ctx %{fillPct.toFixed(1)}
         </span>
       )}
       {usage.thinking_tokens > 0 && (
         <span className="rounded border border-[#e8a55a]/35 bg-[#f6ead9] px-1.5 py-0.5 text-[#7c4d14]">
-          düşünme {formatTokens(usage.thinking_tokens)}
+          {t('feed.thinkingShort')} {formatTokens(usage.thinking_tokens)}
         </span>
       )}
       {usage.compacted && (
@@ -459,14 +469,14 @@ function TelemetryStrip({
           {totalCompactions > 0 ? (
             <span
               className="rounded-full border border-[#cc785c]/35 bg-[#f7e9e3] px-2 py-0.5 text-[10px] font-medium text-[#8c432b]"
-              title="Her tur temiz context ile başlar; ortak havuz geçmişi sınırı aşarsa otomatik sıkıştırılır."
+              title={t('feed.compactTip')}
             >
               Compact: {totalCompactions}
             </span>
           ) : agents.some((a) => (a.latest_context_fill_pct ?? 0) >= 75) ? (
             <span
               className="rounded-full border border-[#d4a017]/40 bg-[#f6ead9] px-2 py-0.5 text-[10px] font-medium text-[#7c4d14]"
-              title="Bazı modellerde context %75 üzeri. Her tur yeni context ile başlar ve sentezde eski turlar otomatik özetlenir."
+              title={t('feed.highContextTip')}
             >
               {t('feed.contextHigh')}
             </span>
@@ -485,7 +495,13 @@ function TelemetryStrip({
               <div
                 key={ag.codename}
                 className="flex min-w-[144px] items-center gap-2 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 py-1"
-                title={`Girdi: ${ag.input_tokens} | Çıktı: ${ag.output_tokens} | Cache: ${ag.cache_read_tokens} | Thinking: ${ag.thinking_tokens} | Tur: ${ag.turns}`}
+                title={t('feed.agentTelemetryTip', {
+                  input: ag.input_tokens,
+                  output: ag.output_tokens,
+                  cache: ag.cache_read_tokens,
+                  thinking: ag.thinking_tokens,
+                  turns: ag.turns,
+                })}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${color.dot}`} />
                 <div className="min-w-0 flex-1">
@@ -523,7 +539,7 @@ function TelemetryStrip({
               ? 'border-[#cc785c]/45 bg-[#f7e9e3] text-[#8c432b]'
               : 'border-[#e6dfd8] bg-[#faf9f5] text-[#252523]'
           }`}
-          title="Toplam duvar saati süresi (paralel tur başına en uzun model süresi toplanır)"
+          title={t('feed.totalDurationTip')}
         >
           {hasLiveTick ? (
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#cc785c]" />
@@ -531,7 +547,7 @@ function TelemetryStrip({
             <Clock className="h-3 w-3 text-[#6c6a64]" />
           )}
           <span className="font-sans font-medium">{t('feed.total')}</span>
-          <span>{formatDuration(displayedTotalSec)}</span>
+          <span>{formatDuration(displayedTotalSec, t)}</span>
         </span>
 
         {phaseDefs.map(({ key, label }) => {
@@ -549,13 +565,18 @@ function TelemetryStrip({
                   ? 'border-[#2d7a6c]/40 bg-[#e5f1ee] text-[#1f5c51]'
                   : 'border-[#e6dfd8] bg-[#faf9f5] text-[#3d3d3a]'
               }`}
-              title={`${label}: ${formatDuration(sec)} · ${formatTokens(tok)} token · ${pd?.entry_count ?? 0} kayıt`}
+              title={t('feed.phaseTelemetryTip', {
+                label,
+                duration: formatDuration(sec, t),
+                tokens: formatTokens(tok),
+                count: pd?.entry_count ?? 0,
+              })}
             >
               {isActiveNow && (
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2d7a6c]" />
               )}
               <span className="font-sans font-medium">{label}</span>
-              <span>{formatDuration(sec)}</span>
+              <span>{formatDuration(sec, t)}</span>
               {tok > 0 && <span className="text-[#6c6a64]">· {formatTokens(tok)}</span>}
             </span>
           )
@@ -568,12 +589,14 @@ function TelemetryStrip({
 function EntryCard({
   entry,
   teamCodenames,
+  activeCodenames,
   onSelectAlternative,
   onRetryEntry,
   onToggleSessionMember,
 }: {
   entry: BlackboardEntry
   teamCodenames: string[]
+  activeCodenames: string[]
   onSelectAlternative?: (topicId: string, label: string, description: string) => Promise<void>
   onRetryEntry?: (entryId: number) => Promise<void>
   onToggleSessionMember?: (codename: string) => Promise<void>
@@ -582,6 +605,7 @@ function EntryCard({
   const [selectedAltKey, setSelectedAltKey] = useState<string | null>(null)
   const color = getAgentColor(entry.codename, teamCodenames)
   const payload = entry.payload
+  const canRetry = Boolean(onRetryEntry) && !NON_RETRYABLE_ROUND_TYPES.has(entry.round_type)
 
   const handleChooseAlternative = async (topicId: string, label: string, description: string) => {
     if (!onSelectAlternative) return
@@ -602,13 +626,13 @@ function EntryCard({
             {entry.codename}
           </span>
           <span className="text-[11px] text-[#6c6a64]">
-            {ROUND_TYPE_LABELS[entry.round_type] ?? entry.round_type} (Tur {entry.round_number})
+            {labelRoundType(entry.round_type, t)} ({t('sidebar.roundShort', { round: entry.round_number })})
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <UsagePill usage={entry.usage} />
           <span className="font-mono text-[10px] text-[#8e8b82]">
-            {entry.duration_seconds.toFixed(1)}s
+            {entry.duration_seconds.toFixed(1)}{t('feed.unitS')}
           </span>
         </div>
       </div>
@@ -617,12 +641,12 @@ function EntryCard({
         <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-[#c64545]/30 bg-[#fae8e8] p-2.5 text-[#9c2f2f]">
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="break-words">{entry.error ?? 'Bilinmeyen hata'}</span>
+            <span className="break-words">{entry.error ?? t('feed.unknownError')}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {onToggleSessionMember &&
-              teamCodenames.length > 1 &&
-              teamCodenames.some((c) => c.toLowerCase() === entry.codename.toLowerCase()) && (
+              activeCodenames.length > 1 &&
+              activeCodenames.some((c) => c.toLowerCase() === entry.codename.toLowerCase()) && (
                 <button
                   type="button"
                   onClick={() => onToggleSessionMember(entry.codename)}
@@ -632,7 +656,7 @@ function EntryCard({
                   {t('feed.disable')}
                 </button>
               )}
-            {onRetryEntry && (
+            {canRetry && onRetryEntry && (
               <button
                 type="button"
                 onClick={() => onRetryEntry(entry.id)}
@@ -644,6 +668,10 @@ function EntryCard({
             )}
           </div>
         </div>
+      ) : entry.round_type === 'synthesis' ? (
+        <MarkdownView
+          content={String(payload.executive_summary ?? payload.summary ?? t('feed.synthesisDraftReady'))}
+        />
       ) : (
         <div className="space-y-3">
           {payload.summary && <MarkdownView content={String(payload.summary)} />}
@@ -658,7 +686,7 @@ function EntryCard({
                       {f.severity}
                     </span>
                     <span className="rounded-full bg-[#efe9de] px-2 py-0.5 text-[10px] text-[#6c6a64]">
-                      {CATEGORY_LABELS[f.category] ?? f.category}
+                      {labelCategory(f.category, t)}
                     </span>
                     <span className="font-medium text-[#141413]">{f.title}</span>
                   </div>
@@ -669,12 +697,12 @@ function EntryCard({
                     <div className="mt-2 space-y-1 rounded-md border border-[#e6dfd8] bg-[#f5f0e8]/80 px-2.5 py-1.5 text-[11px]">
                       {f.root_cause && (
                         <p className="text-[#3d3d3a]">
-                          <strong className="font-medium text-[#8c432b]">Kök Neden:</strong> {f.root_cause}
+                          <strong className="font-medium text-[#8c432b]">{t('feed.rootCause')}:</strong> {f.root_cause}
                         </p>
                       )}
                       {f.suggested_fix && (
                         <p className="text-[#3d3d3a]">
-                          <strong className="font-medium text-[#1f5c51]">Önerilen Çözüm:</strong> {f.suggested_fix}
+                          <strong className="font-medium text-[#1f5c51]">{t('feed.suggestedFix')}:</strong> {f.suggested_fix}
                         </p>
                       )}
                     </div>
@@ -729,7 +757,7 @@ function EntryCard({
                     <MarkdownView content={String(c.rationale)} className="text-[11px]" />
                   </div>
                   {c.suggested_change && (
-                    <p className="mt-1 text-[11px] text-[#9e4c32]">Öneri: {c.suggested_change}</p>
+                    <p className="mt-1 text-[11px] text-[#9e4c32]">{t('feed.suggestion')}: {c.suggested_change}</p>
                   )}
                 </div>
               ))}
@@ -741,7 +769,7 @@ function EntryCard({
               {payload.responses.map((r: any, idx: number) => (
                 <div key={idx} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-medium text-[#141413]">Yanıt → @{r.from_agent}</span>
+                    <span className="font-medium text-[#141413]">{t('feed.replyTo', { agent: r.from_agent })}</span>
                     <span className="font-mono text-[10px] text-[#6c6a64]">
                       {r.finding_id ?? r.step_id ?? r.item_id}
                     </span>
@@ -756,11 +784,11 @@ function EntryCard({
               ))}
               <div className="flex items-center justify-between pt-1 text-[11px]">
                 <span className={payload.ready_for_consensus ? 'font-medium text-[#286336]' : 'text-[#8c5718]'}>
-                  {payload.ready_for_consensus ? '✓ Uzlaşıya hazır' : '• Açık maddeler var'}
+                  {payload.ready_for_consensus ? t('feed.readyForConsensus') : t('feed.openItemsExist')}
                 </span>
                 {Array.isArray(payload.unresolved_items) && payload.unresolved_items.length > 0 && (
                   <span className="text-[#6c6a64]">
-                    {payload.unresolved_items.length} çözülmemiş madde
+                    {t('feed.unresolvedCount', { count: payload.unresolved_items.length })}
                   </span>
                 )}
               </div>
@@ -779,21 +807,21 @@ function EntryCard({
                 {Array.isArray(tasks) && tasks.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6c6a64]">
-                      Görevler ({tasks.length})
+                      {t('feed.tasksHeading')} ({tasks.length})
                     </div>
-                    {tasks.map((t: any) => (
-                      <div key={t.id} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-2.5">
+                    {tasks.map((item: any) => (
+                      <div key={item.id} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[10px] font-semibold text-[#8c5718]">{t.id}</span>
-                          {t.priority && (
-                            <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${severityBadge(t.priority)}`}>
-                              {t.priority}
+                          <span className="font-mono text-[10px] font-semibold text-[#8c5718]">{item.id}</span>
+                          {item.priority && (
+                            <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${severityBadge(item.priority)}`}>
+                              {item.priority}
                             </span>
                           )}
-                          <span className="font-medium text-[#141413]">{t.title}</span>
+                          <span className="font-medium text-[#141413]">{item.title}</span>
                         </div>
-                        {t.description && (
-                          <p className="mt-1 text-[11px] text-[#3d3d3a]">{t.description}</p>
+                        {item.description && (
+                          <p className="mt-1 text-[11px] text-[#3d3d3a]">{item.description}</p>
                         )}
                       </div>
                     ))}
@@ -803,7 +831,7 @@ function EntryCard({
                 {Array.isArray(workflows) && workflows.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6c6a64]">
-                      İş Akışları ({workflows.length})
+                      {t('feed.workflowsHeading')} ({workflows.length})
                     </div>
                     {workflows.map((wf: any) => (
                       <div key={wf.id} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-2.5">
@@ -829,7 +857,7 @@ function EntryCard({
                 {Array.isArray(rules) && rules.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6c6a64]">
-                      Kurallar ({rules.length})
+                      {t('feed.rulesHeading')} ({rules.length})
                     </div>
                     {rules.map((r: any) => (
                       <div key={r.id} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-2.5">
@@ -846,7 +874,7 @@ function EntryCard({
                 {Array.isArray(skills) && skills.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6c6a64]">
-                      Önerilen Skiller ({skills.length})
+                      {t('feed.skillsHeading')} ({skills.length})
                     </div>
                     {skills.map((sk: any) => (
                       <div key={sk.id} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-2.5">
@@ -866,17 +894,17 @@ function EntryCard({
                 {Array.isArray(tech) && tech.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6c6a64]">
-                      Teknoloji Listesi ({tech.length})
+                      {t('feed.techHeading')} ({tech.length})
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {tech.map((t: any, i: number) => (
+                      {tech.map((item: any, i: number) => (
                         <span
-                          key={`${t.name}-${i}`}
-                          title={t.purpose}
+                          key={`${item.name}-${i}`}
+                          title={item.purpose}
                           className="rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2 py-1 text-[10px] text-[#252523]"
                         >
-                          <strong className="font-medium">{t.name}</strong>
-                          {t.version_or_constraint ? ` (${t.version_or_constraint})` : ''}
+                          <strong className="font-medium">{item.name}</strong>
+                          {item.version_or_constraint ? ` (${item.version_or_constraint})` : ''}
                         </span>
                       ))}
                     </div>
@@ -886,7 +914,7 @@ function EntryCard({
                 {Array.isArray(checklists) && checklists.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6c6a64]">
-                      Kontrol Listeleri ({checklists.length})
+                      {t('feed.checklistsHeading')} ({checklists.length})
                     </div>
                     {checklists.map((g: any, i: number) => (
                       <div key={`${g.name}-${i}`} className="rounded-lg border border-[#ebe6df] bg-[#faf9f5] p-2.5">
@@ -917,7 +945,7 @@ function EntryCard({
                     : 'border-[#cc785c]/40 bg-[#f7e9e3] text-[#8c432b]'
                 }`}
               >
-                {payload.approved ? '✓ Onayladı' : '↻ Revize İstedi'}
+                {payload.approved ? t('feed.approvedBadge') : t('feed.revisionRequestedBadge')}
               </div>
               {Array.isArray(payload.revision_requests) && payload.revision_requests.length > 0 && (
                 <ul className="list-disc space-y-1 pl-5 text-[11px] text-[#8c432b]">
@@ -964,7 +992,7 @@ function EntryCard({
                               {alt.recommended ? '★ ' : ''}{alt.label}
                               {alt.recommended && (
                                 <span className="ml-1.5 rounded-full bg-[#3d8b4f] px-1.5 py-0.5 text-[9px] font-medium text-white">
-                                  Önerilen
+                                  {t('feed.recommendedBadge')}
                                 </span>
                               )}
                             </div>
@@ -1010,7 +1038,7 @@ function EntryCard({
                     </div>
                   )}
                   <div className="mt-2 rounded-lg border border-[#cc785c]/30 bg-[#f7e9e3] px-2.5 py-1.5 text-[11px] text-[#7a3722]">
-                    <strong>Önerilen Sentez:</strong> {res.recommended_synthesis}
+                    <strong>{t('feed.recommendedSynthesis')}:</strong> {res.recommended_synthesis}
                   </div>
                 </div>
               ))}
@@ -1026,16 +1054,18 @@ function ChatTimeline({
   entries,
   notes,
   teamCodenames,
+  activeCodenames,
   onRetryEntry,
   onToggleSessionMember,
 }: {
   entries: BlackboardEntry[]
   notes: UserNote[]
   teamCodenames: string[]
+  activeCodenames: string[]
   onRetryEntry?: (entryId: number) => Promise<void>
   onToggleSessionMember?: (codename: string) => Promise<void>
 }) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   type ChatItem =
     | { kind: 'entry'; created_at: string; entry: BlackboardEntry }
     | { kind: 'note'; created_at: string; note: UserNote }
@@ -1053,8 +1083,8 @@ function ChatTimeline({
             <div key={`note-${item.note.id}`} className="flex items-start justify-end gap-3">
               <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-[#cc785c]/35 bg-[#f7e9e3] px-4 py-3 text-xs">
                 <div className="mb-1 flex items-center justify-between gap-3 text-[10px]">
-                  <span className="font-semibold text-[#8c432b]">Siz (Yönlendirme)</span>
-                  <span className="text-[#8e8b82]">{formatTime(item.note.created_at)}</span>
+                  <span className="font-semibold text-[#8c432b]">{t('feed.youSteering')}</span>
+                  <span className="text-[#8e8b82]">{formatTime(item.note.created_at, locale)}</span>
                 </div>
                 <MarkdownView content={item.note.content} />
               </div>
@@ -1067,6 +1097,7 @@ function ChatTimeline({
 
         const entry = item.entry
         const color = getAgentColor(entry.codename, teamCodenames)
+        const canRetry = Boolean(onRetryEntry) && !NON_RETRYABLE_ROUND_TYPES.has(entry.round_type)
         return (
           <div key={`entry-${entry.id}`} className="flex items-start gap-3">
             <div
@@ -1079,20 +1110,20 @@ function ChatTimeline({
                 <div className="flex items-center gap-2">
                   <span className={`font-semibold ${color.text}`}>{entry.codename}</span>
                   <span className="rounded-full bg-[#efe9de] px-2 py-0.5 text-[10px] text-[#6c6a64]">
-                    Tur {entry.round_number} · {ROUND_TYPE_LABELS[entry.round_type] ?? entry.round_type}
+                    {t('sidebar.roundShort', { round: entry.round_number })} · {labelRoundType(entry.round_type, t)}
                   </span>
                   <span className="font-mono text-[10px] text-[#8e8b82]">
-                    {formatTime(entry.created_at)}
+                    {formatTime(entry.created_at, locale)}
                   </span>
                 </div>
                 <UsagePill usage={entry.usage} />
               </div>
-              <MarkdownView content={entryToChatMarkdown(entry)} />
-              {!entry.success && (onRetryEntry || onToggleSessionMember) && (
+              <MarkdownView content={entryToChatMarkdown(entry, t)} />
+              {!entry.success && (canRetry || onToggleSessionMember) && (
                 <div className="mt-2 flex justify-end gap-1.5">
                   {onToggleSessionMember &&
-                    teamCodenames.length > 1 &&
-                    teamCodenames.some((c) => c.toLowerCase() === entry.codename.toLowerCase()) && (
+                    activeCodenames.length > 1 &&
+                    activeCodenames.some((c) => c.toLowerCase() === entry.codename.toLowerCase()) && (
                       <button
                         type="button"
                         onClick={() => onToggleSessionMember(entry.codename)}
@@ -1102,7 +1133,7 @@ function ChatTimeline({
                         {t('feed.disable')}
                       </button>
                     )}
-                  {onRetryEntry && (
+                  {canRetry && onRetryEntry && (
                     <button
                       type="button"
                       onClick={() => onRetryEntry(entry.id)}
@@ -1165,19 +1196,32 @@ export function BlackboardFeed({
     }
   }, [detail.session.id])
 
-  const teamCodenames = detail.session.team
-    .filter((t) => t.enabled !== false)
-    .map((t) => t.codename)
+  const activeCodenames = detail.session.team
+    .filter((m) => m.enabled !== false)
+    .map((m) => m.codename)
   const effectiveCodenames =
-    teamCodenames.length > 0 ? teamCodenames : detail.session.team.map((t) => t.codename)
+    activeCodenames.length > 0 ? activeCodenames : detail.session.team.map((m) => m.codename)
+  const phaseEntries = detail.entries.filter((e) => e.phase === phaseFilter)
+  const displayCodenames = (() => {
+    const out: string[] = []
+    for (const m of detail.session.team) {
+      if (m.enabled !== false || phaseEntries.some((e) => e.codename === m.codename)) {
+        if (!out.includes(m.codename)) out.push(m.codename)
+      }
+    }
+    for (const e of phaseEntries) {
+      if (!out.includes(e.codename)) out.push(e.codename)
+    }
+    return out.length > 0 ? out : effectiveCodenames
+  })()
+  const colorRoster = detail.session.team.map((m) => m.codename)
   const colGridClass =
-    effectiveCodenames.length <= 1
+    displayCodenames.length <= 1
       ? 'grid grid-cols-1 gap-4'
-      : effectiveCodenames.length === 2
+      : displayCodenames.length === 2
       ? 'grid grid-cols-1 gap-4 xl:grid-cols-2'
       : 'grid grid-cols-1 gap-4 xl:grid-cols-3'
   const isRunning = detail.is_running
-  const phaseEntries = detail.entries.filter((e) => e.phase === phaseFilter)
   const trimmedSearch = searchQuery.trim().toLowerCase()
   const entries = phaseEntries.filter((e) => {
     if (selectedItemId && !entryMatchesItemId(e, selectedItemId)) return false
@@ -1301,8 +1345,8 @@ export function BlackboardFeed({
             >
               {t('feed.filterAll', { count: phaseEntries.length })}
             </button>
-            {effectiveCodenames.map((cn) => {
-              const color = getAgentColor(cn, effectiveCodenames)
+            {displayCodenames.map((cn) => {
+              const color = getAgentColor(cn, colorRoster)
               const active = agentFilter === cn
               return (
                 <button
@@ -1334,7 +1378,7 @@ export function BlackboardFeed({
                 type="button"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8e8b82] hover:text-[#141413]"
-                title="Aramayı temizle"
+                title={t('feed.clearSearch')}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -1353,7 +1397,7 @@ export function BlackboardFeed({
           isRunning={isRunning}
           activePhase={detail.session.phase}
           liveAgents={liveAgents}
-          teamCodenames={effectiveCodenames}
+          teamCodenames={colorRoster}
         />
       )}
 
@@ -1368,7 +1412,11 @@ export function BlackboardFeed({
               <Radar className="h-3.5 w-3.5 text-[#2d7a6c]" />
               <span>{t('feed.prescan')}</span>
               <span className="font-mono text-[10px] font-normal text-[#6c6a64]">
-                ({prescan.total_files}{prescan.truncated ? '+' : ''} dosya · {prescan.leads.length} sinyal)
+                {t('feed.prescanMeta', {
+                  files: prescan.total_files,
+                  plus: prescan.truncated ? '+' : '',
+                  leads: prescan.leads.length,
+                })}
               </span>
               {prescanOpen ? (
                 <ChevronUp className="h-3.5 w-3.5 text-[#8e8b82]" />
@@ -1384,7 +1432,7 @@ export function BlackboardFeed({
                     key={kind}
                     className="rounded-full border border-[#e6dfd8] bg-[#f5f0e8] px-2 py-0.5 font-mono text-[#3d3d3a]"
                   >
-                    {LEAD_KIND_LABELS[kind] ?? kind}: {count}
+                    {labelLeadKind(kind, t)}: {count}
                   </span>
                 ))}
               {Object.entries(prescan.languages)
@@ -1403,13 +1451,13 @@ export function BlackboardFeed({
             <div className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-[#e6dfd8] bg-[#f5f0e8] p-2 font-mono text-[10px]">
               {prescan.leads.length === 0 ? (
                 <p className="font-sans text-[11px] text-[#6c6a64]">
-                  Statik kaba sinyal bulunamadı (yine de derin inceleme önerilir).
+                  {t('feed.prescanNoLeads')}
                 </p>
               ) : (
                 prescan.leads.map((lead, i) => (
                   <div key={i} className="flex flex-wrap items-center gap-2 text-[#252523]">
                     <span className="rounded bg-[#faf9f5] px-1.5 py-0.5 text-[9px] font-medium text-[#8c432b]">
-                      {LEAD_KIND_LABELS[lead.kind] ?? lead.kind}
+                      {labelLeadKind(lead.kind, t)}
                     </span>
                     <span className="text-[#1f5c51]">
                       {lead.file_path}:{lead.line}
@@ -1466,15 +1514,19 @@ export function BlackboardFeed({
           <ChatTimeline
             entries={entries}
             notes={notes}
-            teamCodenames={effectiveCodenames}
+            teamCodenames={colorRoster}
+            activeCodenames={effectiveCodenames}
             onRetryEntry={onRetryEntry}
             onToggleSessionMember={onToggleSessionMember}
           />
         ) : viewMode === 'columns' ? (
           <div className={colGridClass}>
-            {effectiveCodenames.map((cn) => {
-              const entry = round1Entries.find((e) => e.codename === cn)
-              const color = getAgentColor(cn, effectiveCodenames)
+            {displayCodenames.map((cn) => {
+              const matching = round1Entries.filter((e) => e.codename === cn)
+              const entry =
+                [...matching].reverse().find((e) => e.success) ??
+                matching[matching.length - 1]
+              const color = getAgentColor(cn, colorRoster)
               return (
                 <div key={cn} className="space-y-2.5">
                   <div className={`flex items-center gap-2 rounded-lg border ${color.border} bg-[#f5f0e8] px-3 py-1.5 text-xs font-medium ${color.text}`}>
@@ -1484,7 +1536,8 @@ export function BlackboardFeed({
                   {entry ? (
                     <EntryCard
                       entry={entry}
-                      teamCodenames={effectiveCodenames}
+                      teamCodenames={colorRoster}
+                      activeCodenames={effectiveCodenames}
                       onSelectAlternative={onSelectAlternative}
                       onRetryEntry={onRetryEntry}
                       onToggleSessionMember={onToggleSessionMember}
@@ -1504,7 +1557,8 @@ export function BlackboardFeed({
               <EntryCard
                 key={entry.id}
                 entry={entry}
-                teamCodenames={effectiveCodenames}
+                teamCodenames={colorRoster}
+                activeCodenames={effectiveCodenames}
                 onSelectAlternative={onSelectAlternative}
                 onRetryEntry={onRetryEntry}
                 onToggleSessionMember={onToggleSessionMember}

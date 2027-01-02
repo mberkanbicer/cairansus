@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,23 @@ IGNORED_DIRS = frozenset({
     "node_modules",
     "__pycache__",
     ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
     ".planning",
     ".claude",
     ".codex",
     ".gemini",
+    ".agents",
+    ".consensus",
+    "dist",
+    "build",
+    ".next",
+    ".nuxt",
+    "target",
+    "coverage",
 })
+
+MAX_READ_FILE_BYTES = 2 * 1024 * 1024
 
 EXCLUDED_EXTENSIONS = frozenset({
     ".md",
@@ -150,20 +163,26 @@ class ReadOnlyRepoServer:
 
     def _iter_files(self, base: Path) -> list[Path]:
         files: list[Path] = []
-        if base.is_file():
-            return [base]
-        for entry in sorted(base.rglob("*")):
-            if not entry.is_file():
-                continue
-            try:
-                rel_parts = entry.resolve().relative_to(self.root).parts
-            except ValueError:
-                continue
-            if any(part in IGNORED_DIRS for part in rel_parts):
-                continue
-            if self.exclude_markdown and entry.suffix.lower() in EXCLUDED_EXTENSIONS:
-                continue
-            files.append(entry)
+        resolved_base = base.resolve()
+        if resolved_base.is_file():
+            if not (self.exclude_markdown and resolved_base.suffix.lower() in EXCLUDED_EXTENSIONS):
+                return [resolved_base]
+            return []
+        allowed = (self.root, *self.extra_roots)
+        for dirpath, dirnames, filenames in os.walk(resolved_base):
+            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+            cur = Path(dirpath)
+            for fname in sorted(filenames):
+                entry = cur / fname
+                try:
+                    resolved = entry.resolve()
+                except OSError:
+                    continue
+                if not any(resolved.is_relative_to(a) for a in allowed):
+                    continue
+                if self.exclude_markdown and resolved.suffix.lower() in EXCLUDED_EXTENSIONS:
+                    continue
+                files.append(resolved)
         return files
 
     def list_files(self, subdir: str = ".", max_files: int = 200) -> str:
@@ -175,8 +194,20 @@ class ReadOnlyRepoServer:
 
         limit = max(1, min(int(max_files), 1000))
         rels: list[str] = []
-        for path in self._iter_files(target):
-            rels.append(path.resolve().relative_to(self.root).as_posix())
+        seen: set[Path] = set()
+        roots_to_scan = [target]
+        if target == self.root and self.extra_roots:
+            for extra in self.extra_roots:
+                if not extra.is_relative_to(self.root):
+                    roots_to_scan.append(extra)
+        for scan_root in roots_to_scan:
+            for path in self._iter_files(scan_root):
+                if path in seen:
+                    continue
+                seen.add(path)
+                rels.append(self._display_path(path))
+                if len(rels) >= limit:
+                    break
             if len(rels) >= limit:
                 break
         if not rels:
@@ -192,6 +223,12 @@ class ReadOnlyRepoServer:
         if self.exclude_markdown and target.suffix.lower() in EXCLUDED_EXTENSIONS:
             raise ValueError(
                 "Markdown files (*.md) are excluded to ensure fresh code-only analysis."
+            )
+        file_size = target.stat().st_size
+        if file_size > MAX_READ_FILE_BYTES:
+            raise ValueError(
+                f"File exceeds {MAX_READ_FILE_BYTES // (1024 * 1024)} MB read limit: "
+                f"{self._display_path(target)} ({file_size:,} bytes)"
             )
 
         start = max(1, int(start_line))
@@ -219,18 +256,29 @@ class ReadOnlyRepoServer:
         needle = query.lower()
         limit = max(1, min(int(max_matches), 500))
         matches: list[str] = []
+        seen: set[Path] = set()
+        roots_to_scan = [self.root]
+        for extra in self.extra_roots:
+            if not extra.is_relative_to(self.root):
+                roots_to_scan.append(extra)
 
-        for path in self._iter_files(self.root):
-            try:
-                content = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            rel = path.resolve().relative_to(self.root).as_posix()
-            for lineno, line in enumerate(content.splitlines(), start=1):
-                if needle in line.lower():
-                    matches.append(f"{rel}:{lineno}: {line}")
-                    if len(matches) >= limit:
-                        return "\n".join(matches)
+        for scan_root in roots_to_scan:
+            for path in self._iter_files(scan_root):
+                if path in seen:
+                    continue
+                seen.add(path)
+                try:
+                    if path.stat().st_size > MAX_READ_FILE_BYTES:
+                        continue
+                    content = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                rel = self._display_path(path)
+                for lineno, line in enumerate(content.splitlines(), start=1):
+                    if needle in line.lower():
+                        matches.append(f"{rel}:{lineno}: {line}")
+                        if len(matches) >= limit:
+                            return "\n".join(matches)
 
         if not matches:
             return "(no matches)"

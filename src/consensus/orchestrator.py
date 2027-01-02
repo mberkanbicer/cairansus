@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from consensus.config import AgentPersona, BUILTIN_CLI_PROVIDERS, ProviderKind, get_active_team
+from consensus.config import AgentPersona, BUILTIN_CLI_PROVIDERS, ProviderKind, _get_env, get_active_team
 from consensus.db import BlackboardDB
 from consensus.events import SessionEventBus
 from consensus.prescan import prescan_repository
@@ -79,34 +79,47 @@ def compute_consensus_matrix(
     team_codenames: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a UI-ready consensus matrix mapping finding/step IDs to each codename's stance."""
-    phase_entries = [e for e in entries if e["phase"] == phase and e["success"] and e["payload"]]
-    codenames: list[str] = list(team_codenames or [])
+    phase_entries = [
+        e
+        for e in entries
+        if e["phase"] == phase
+        and e["success"]
+        and e["payload"]
+        and e.get("round_type") not in ("synthesis", "report_signoff", "plan_signoff", "playbook_signoff")
+    ]
+    active_roster = list(team_codenames or [])
+    codenames: list[str] = list(active_roster)
     for e in phase_entries:
         if e["codename"] not in codenames:
             codenames.append(e["codename"])
 
+    cn_lookup: dict[str, str] = {cn.lower(): cn for cn in codenames}
+
+    def _canon(name: str | None) -> str:
+        if not name:
+            return ""
+        return cn_lookup.get(name.strip().lower(), name.strip())
+
     items: dict[str, dict[str, Any]] = {}
 
     def _ensure_item(item_id: str, owner: str, title: str, severity_or_order: str) -> dict[str, Any]:
+        canon_owner = _canon(owner)
         if item_id not in items:
             items[item_id] = {
                 "id": item_id,
-                "owner": owner,
+                "owner": canon_owner or owner,
                 "title": title,
                 "meta": severity_or_order,
                 "stances": {cn: "PENDING" for cn in codenames},
             }
-        if owner in items[item_id]["stances"] and items[item_id]["stances"][owner] == "PENDING":
-            items[item_id]["stances"][owner] = "OWNER"
+        if canon_owner in items[item_id]["stances"] and items[item_id]["stances"][canon_owner] == "PENDING":
+            items[item_id]["stances"][canon_owner] = "OWNER"
         return items[item_id]
 
     for entry in phase_entries:
-        cn = entry["codename"]
+        cn = _canon(entry["codename"])
         payload = entry["payload"]
         rtype = entry["round_type"]
-
-        if rtype in ("report_signoff", "plan_signoff", "playbook_signoff"):
-            continue
 
         if rtype == "disagreement_resolution":
             ready = bool(payload.get("ready_for_consensus"))
@@ -136,7 +149,7 @@ def compute_consensus_matrix(
                     item = _ensure_item(r["finding_id"], cn, r["finding_id"], "")
                     item["stances"][cn] = r["resolution"]
                     if r["resolution"] in ("ACCEPTED", "REVISED"):
-                        from_agent = r.get("from_agent")
+                        from_agent = _canon(r.get("from_agent"))
                         if from_agent in item["stances"] and item["stances"][from_agent] in (
                             "PARTIALLY_AGREE",
                             "SUGGEST_REVISION",
@@ -162,7 +175,7 @@ def compute_consensus_matrix(
                     item = _ensure_item(r["step_id"], cn, r["step_id"], "")
                     item["stances"][cn] = r["resolution"]
                     if r["resolution"] in ("ACCEPTED", "REVISED"):
-                        from_agent = r.get("from_agent")
+                        from_agent = _canon(r.get("from_agent"))
                         if from_agent in item["stances"] and item["stances"][from_agent] in (
                             "PARTIALLY_AGREE",
                             "SUGGEST_REVISION",
@@ -208,7 +221,7 @@ def compute_consensus_matrix(
                     item = _ensure_item(r["item_id"], cn, r["item_id"], "")
                     item["stances"][cn] = r["resolution"]
                     if r["resolution"] in ("ACCEPTED", "REVISED"):
-                        from_agent = r.get("from_agent")
+                        from_agent = _canon(r.get("from_agent"))
                         if from_agent in item["stances"] and item["stances"][from_agent] in (
                             "PARTIALLY_AGREE",
                             "SUGGEST_REVISION",
@@ -216,8 +229,12 @@ def compute_consensus_matrix(
                             item["stances"][from_agent] = "AGREE"
 
     rows = list(items.values())
-    active_codenames = {e["codename"] for e in phase_entries}
-    eval_codenames = [cn for cn in codenames if cn in active_codenames] or codenames
+    participating = {_canon(e["codename"]) for e in phase_entries}
+    # When active team_codenames is provided, disabled historical members MUST NOT block consensus.
+    if active_roster:
+        eval_codenames = [cn for cn in active_roster if cn in participating] or list(active_roster)
+    else:
+        eval_codenames = [cn for cn in codenames if cn in participating] or codenames
     agreed_count = 0
     positive = {"OWNER", "AGREE", "ACCEPTED", "REVISED", "DEFENDED_WITH_EVIDENCE"}
     for row in rows:
@@ -228,6 +245,7 @@ def compute_consensus_matrix(
     return {
         "phase": phase,
         "codenames": codenames,
+        "active_codenames": eval_codenames,
         "rows": rows,
         "total_items": len(rows),
         "agreed_items": agreed_count,
@@ -257,7 +275,9 @@ def compute_session_telemetry(
     total_tokens = 0
     total_compactions = 0
     phase_keys = ("analysis", "planning", "playbook")
-    phase_round_durations: dict[str, dict[tuple[int, str], float]] = {pk: {} for pk in phase_keys}
+    phase_round_durations: dict[str, dict[tuple[int, str, int], float]] = {pk: {} for pk in phase_keys}
+    batch_counts: dict[tuple[str, int, str, str], int] = {}
+    seq_synth_counter = 0
     phases: dict[str, dict[str, Any]] = {
         pk: {
             "duration_seconds": 0.0,
@@ -300,7 +320,16 @@ def compute_session_telemetry(
 
         phases[phase]["entry_count"] += 1
         dur = max(0.0, float(entry.get("duration_seconds") or 0.0))
-        round_key = (int(entry.get("round_number") or 0), str(entry.get("round_type") or ""))
+        rnum = int(entry.get("round_number") or 0)
+        rtype = str(entry.get("round_type") or "")
+        if rtype == "synthesis":
+            seq_synth_counter += 1
+            round_key = (rnum, rtype, seq_synth_counter)
+        else:
+            ck = (phase, rnum, rtype, cn)
+            batch_idx = batch_counts.get(ck, 0)
+            batch_counts[ck] = batch_idx + 1
+            round_key = (rnum, rtype, batch_idx)
         prev_max = phase_round_durations[phase].get(round_key, 0.0)
         if dur > prev_max:
             phase_round_durations[phase][round_key] = dur
@@ -397,7 +426,7 @@ def _is_retryable_empty_or_parse_error(result: RunResult) -> bool:
 
 
 def _strip_provider_metadata(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return ONLY neutral codename + round info + payload (never provider/model)."""
+    """Return ONLY neutral codename + round info + payload (never provider/model or synthesis drafts)."""
     return [
         {
             "codename": e["codename"],
@@ -406,7 +435,7 @@ def _strip_provider_metadata(entries: list[dict[str, Any]]) -> list[dict[str, An
             "payload": e["payload"],
         }
         for e in entries
-        if e["success"] and e["payload"] is not None
+        if e["success"] and e["payload"] is not None and e.get("round_type") != "synthesis"
     ]
 
 
@@ -478,12 +507,12 @@ class ConsensusOrchestrator:
         self.timeout_seconds = (
             timeout_seconds
             if timeout_seconds is not None
-            else int(os.environ.get("CONSENSUS_TIMEOUT_SECONDS", "1800"))
+            else int(_get_env("CAIRENSUS_TIMEOUT_SECONDS", "CONSENSUS_TIMEOUT_SECONDS") or "1800")
         )
         self.idle_timeout_seconds = (
             idle_timeout_seconds
             if idle_timeout_seconds is not None
-            else int(os.environ.get("CONSENSUS_IDLE_TIMEOUT_SECONDS", "600"))
+            else int(_get_env("CAIRENSUS_IDLE_TIMEOUT_SECONDS", "CONSENSUS_IDLE_TIMEOUT_SECONDS") or "600")
         )
         self._live_agents: dict[str, dict[str, dict[str, Any]]] = {}
         self._pause_events: dict[str, asyncio.Event] = {}
@@ -856,18 +885,25 @@ class ConsensusOrchestrator:
         if phase == "analysis":
             critique_type = "cross_critique"
             revision_type = "revision"
-            new_items_key = "newly_discovered_findings"
-            updated_key = "updated_findings"
+            new_item_keys: tuple[str, ...] = ("newly_discovered_findings",)
+            updated_keys: tuple[str, ...] = ("updated_findings",)
         elif phase == "planning":
             critique_type = "plan_critique"
             revision_type = "plan_revision"
-            new_items_key = "missing_steps"
-            updated_key = "updated_steps"
+            new_item_keys = ("missing_steps",)
+            updated_keys = ("updated_steps",)
         else:
             critique_type = "playbook_critique"
             revision_type = "playbook_revision"
-            new_items_key = "missing_tasks"
-            updated_key = "updated_task_list"
+            new_item_keys = ("missing_tasks", "missing_rules", "missing_skills")
+            updated_keys = (
+                "updated_task_list",
+                "updated_checklists",
+                "updated_tech_stack",
+                "updated_workflows",
+                "updated_rules",
+                "updated_skills",
+            )
 
         by_peer: dict[str, dict[str, Any]] = {}
 
@@ -886,19 +922,22 @@ class ConsensusOrchestrator:
             rtype = e["round_type"]
 
             if rtype == critique_type:
-                new_items = payload.get(new_items_key)
-                if new_items:
-                    slot = _ensure_peer(cn)
-                    slot[new_items_key] = list(new_items)
+                for nk in new_item_keys:
+                    new_items = payload.get(nk)
+                    if new_items:
+                        slot = _ensure_peer(cn)
+                        slot[nk] = list(new_items)
             elif rtype == revision_type:
                 slot = _ensure_peer(cn)
-                slot["latest_revision"] = {
+                rev_obj: dict[str, Any] = {
                     "round_number": e["round_number"],
                     "responses": payload.get("responses", []),
-                    updated_key: payload.get(updated_key, []),
                     "ready_for_consensus": bool(payload.get("ready_for_consensus")),
                     "unresolved_items": payload.get("unresolved_items", []),
                 }
+                for uk in updated_keys:
+                    rev_obj[uk] = payload.get(uk, [])
+                slot["latest_revision"] = rev_obj
             elif rtype == "disagreement_resolution":
                 slot = _ensure_peer(cn)
                 slot["latest_disagreement_resolution"] = {
@@ -929,8 +968,9 @@ class ConsensusOrchestrator:
         team_codenames: list[str],
     ) -> bool:
         matrix = compute_consensus_matrix(entries, phase, team_codenames)
+        eval_cns = matrix.get("active_codenames") or team_codenames
         return any(
-            "DISAGREE" in row["stances"].values()
+            any(row["stances"].get(cn) == "DISAGREE" for cn in eval_cns)
             for row in matrix["rows"]
         )
 
@@ -1047,8 +1087,11 @@ class ConsensusOrchestrator:
         max_rounds = int(session["max_rounds"])
 
         try:
-            # Fast read-only static pre-scan before Round 1 (strictly non-markdown)
-            prescan_summary = await asyncio.to_thread(prescan_repository, target_dir)
+            # Fast read-only static pre-scan before Round 1 (strictly non-markdown, includes approved extra dirs)
+            extra_dirs = [Path(p) for p in (session.get("allowed_extra_dirs") or [])]
+            prescan_summary = await asyncio.to_thread(
+                prescan_repository, target_dir, 50, extra_dirs
+            )
 
             # Round 1: Blind Parallel Review
             await self._set_state(session_id, phase="analysis", status="running", current_round=1)
@@ -1080,6 +1123,16 @@ class ConsensusOrchestrator:
                 {"phase": "analysis", "round_number": 1},
             )
             await self._refresh_quotas_and_publish(session_id)
+
+            r1_ok = [e for e in r1_results if e["success"] and e["payload"]]
+            if not r1_ok:
+                await self._set_state(session_id, phase="analysis", status="failed")
+                await self.event_bus.publish(
+                    session_id,
+                    "error",
+                    {"message": "All team members failed in Analysis Round 1; retry failed entries or adjust team."},
+                )
+                return
 
             if len(team) == 1:
                 await self._wait_if_paused(session_id)
@@ -1407,6 +1460,20 @@ class ConsensusOrchestrator:
                 if result.success
                 else f"Hata: {(result.error or 'Sentez hatası')[:100]}"
             )
+            synth_entry = await self.db.add_entry(
+                session_id=session_id,
+                phase=phase,
+                round_number=round_number,
+                round_type="synthesis",
+                codename=scribe.codename,
+                provider=scribe.provider,
+                model=scribe.model,
+                success=result.success,
+                payload=result.parsed_output,
+                error=result.error,
+                duration_seconds=result.duration_seconds,
+                usage=result.usage.model_dump(mode="json") if result.usage else None,
+            )
             await self.event_bus.publish(
                 session_id,
                 "agent_completed" if result.success else "agent_failed",
@@ -1417,6 +1484,7 @@ class ConsensusOrchestrator:
                     "round_type": "synthesis",
                     "duration_seconds": result.duration_seconds,
                     "error": result.error,
+                    "entry": synth_entry,
                     "live_state": dict(live_state),
                 },
             )
@@ -1459,8 +1527,10 @@ class ConsensusOrchestrator:
         revision_requests: list[dict[str, Any]] | None = None
 
         await self._set_state(session_id, phase=phase, status="synthesizing")
+        lang = str(session.get("language") or "tr")
 
         for attempt in range(1, MAX_SYNTHESIS_SIGN_OFF_ROUNDS + 1):
+            await self._wait_if_paused(session_id)
             self._reset_live_round(session_id)
             attempt_summary = (
                 f"{start_summary} (Deneme {attempt}/{MAX_SYNTHESIS_SIGN_OFF_ROUNDS})"
@@ -1486,7 +1556,7 @@ class ConsensusOrchestrator:
 
             validated = output_schema.model_validate(result.parsed_output)
             draft_payload = validated.model_dump(mode="json")
-            draft_markdown = render_markdown(validated)
+            draft_markdown = render_markdown(validated, lang)
 
             # Solo active member: no peer available for sign-off.
             peers = [p for p in team if p.codename != active_scribe.codename]
@@ -1505,7 +1575,7 @@ class ConsensusOrchestrator:
                         phase=phase,
                         round_number=round_number,
                         round_type=signoff_round_type,
-                        system_prompt=build_synthesis_signoff_system_prompt(peer.codename, kind, str(session.get("language") or "tr")),
+                        system_prompt=build_synthesis_signoff_system_prompt(peer.codename, kind, lang),
                         user_prompt=build_synthesis_signoff_user_prompt(
                             str(target_dir),
                             session["task"],
@@ -1540,7 +1610,7 @@ class ConsensusOrchestrator:
                 if not entry["success"] or not entry["payload"]:
                     next_requests.append({
                         "from_agent": entry["codename"],
-                        "revision_requests": [f"Onay turu tamamlanamadı: {entry.get('error') or 'bilinmeyen hata'}"],
+                        "revision_requests": [f"Sign-off round failed: {entry.get('error') or 'unknown error'}"],
                     })
                 else:
                     reqs = list(entry["payload"].get("revision_requests") or [])
@@ -1548,7 +1618,7 @@ class ConsensusOrchestrator:
                         next_requests.append({
                             "from_agent": entry["codename"],
                             "summary": entry["payload"].get("summary", ""),
-                            "revision_requests": reqs or [entry["payload"].get("summary") or "Taslak onaylanmadı."],
+                            "revision_requests": reqs or [entry["payload"].get("summary") or "Draft was not approved."],
                         })
             revision_requests = next_requests
 
@@ -1660,6 +1730,16 @@ class ConsensusOrchestrator:
                 {"phase": "planning", "round_number": 1},
             )
             await self._refresh_quotas_and_publish(session_id)
+
+            p1_ok = [e for e in p1_results if e["success"] and e["payload"]]
+            if not p1_ok:
+                await self._set_state(session_id, phase="planning", status="failed")
+                await self.event_bus.publish(
+                    session_id,
+                    "error",
+                    {"message": "All team members failed in Planning Round 1; retry failed entries or adjust team."},
+                )
+                return
 
             if len(team) == 1:
                 await self._wait_if_paused(session_id)
@@ -1822,7 +1902,10 @@ class ConsensusOrchestrator:
         ]
 
         if round_type == "blind_review":
-            prescan_summary = await asyncio.to_thread(prescan_repository, target_dir)
+            extra_dirs = [Path(p) for p in (session.get("allowed_extra_dirs") or [])]
+            prescan_summary = await asyncio.to_thread(
+                prescan_repository, target_dir, 50, extra_dirs
+            )
             sys_prompt = build_round1_system_prompt(persona.codename, str(session.get("language") or "tr"))
             usr_prompt = build_round1_user_prompt(
                 str(target_dir),
@@ -2092,6 +2175,7 @@ class ConsensusOrchestrator:
             )
             await self._refresh_quotas_and_publish(session_id)
             if all_ready:
+                await self._wait_if_paused(session_id)
                 if phase == "analysis":
                     await self.synthesize_analysis_report(session_id)
                 elif phase == "planning":
@@ -2158,6 +2242,16 @@ class ConsensusOrchestrator:
                 {"phase": "playbook", "round_number": 1},
             )
             await self._refresh_quotas_and_publish(session_id)
+
+            pb1_ok = [e for e in pb1_results if e["success"] and e["payload"]]
+            if not pb1_ok:
+                await self._set_state(session_id, phase="playbook", status="failed")
+                await self.event_bus.publish(
+                    session_id,
+                    "error",
+                    {"message": "All team members failed in Playbook Round 1; retry failed entries or adjust team."},
+                )
+                return
 
             if len(team) == 1:
                 await self._wait_if_paused(session_id)

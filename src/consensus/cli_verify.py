@@ -54,6 +54,8 @@ async def _run_round1(
     target_dir: Path,
     task: str,
     timeout_seconds: int,
+    idle_timeout_seconds: int = 600,
+    language: str = "en",
     show_raw_on_error: bool = True,
 ) -> int:
     resolved_target = target_dir.resolve()
@@ -67,7 +69,7 @@ async def _run_round1(
         request = RunRequest(
             persona=persona,
             target_dir=resolved_target,
-            system_prompt=build_round1_system_prompt(persona.codename),
+            system_prompt=build_round1_system_prompt(persona.codename, language),
             user_prompt=build_round1_user_prompt(
                 str(resolved_target),
                 task,
@@ -75,6 +77,7 @@ async def _run_round1(
             ),
             output_schema=Round1Output,
             timeout_seconds=timeout_seconds,
+            idle_timeout_seconds=idle_timeout_seconds,
         )
         coros.append(provider.run(request))
 
@@ -104,7 +107,7 @@ async def _run_round1(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify Consensus CLI providers.")
+    parser = argparse.ArgumentParser(description="Verify Cairensus CLI providers.")
     parser.add_argument(
         "--auth-only",
         action="store_true",
@@ -129,10 +132,22 @@ def main(argv: list[str] | None = None) -> int:
         help="Review task prompt for Round 1.",
     )
     parser.add_argument(
+        "--lang",
+        type=str,
+        default="en",
+        help="Prompt output language code (en, tr, fr, de, sv, ru, zh, hi).",
+    )
+    parser.add_argument(
         "--timeout",
         type=int,
-        default=180,
-        help="Per-provider timeout in seconds.",
+        default=1800,
+        help="Per-provider hard ceiling timeout in seconds.",
+    )
+    parser.add_argument(
+        "--idle-timeout",
+        type=int,
+        default=600,
+        help="Per-provider idle output timeout in seconds.",
     )
     args = parser.parse_args(argv)
     team = _select_team(args.providers)
@@ -145,7 +160,16 @@ def main(argv: list[str] | None = None) -> int:
         print("\nNote: one or more providers reported unauthenticated; still attempting only if ready.")
         return auth_rc
 
-    return asyncio.run(_run_round1(team, args.target, args.task, args.timeout))
+    return asyncio.run(
+        _run_round1(
+            team,
+            args.target,
+            args.task,
+            args.timeout,
+            idle_timeout_seconds=args.idle_timeout,
+            language=args.lang,
+        )
+    )
 
 
 if __name__ == "__main__":

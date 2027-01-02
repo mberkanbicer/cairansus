@@ -79,8 +79,10 @@ export const api = {
   async deleteApiKey(id: string): Promise<void> {
     await handleResponse(await fetch(`/api/keys/${id}`, { method: 'DELETE' }))
   },
-  async discoverClis(): Promise<{ clis: DiscoveredCli[] }> {
-    return handleResponse(await fetch('/api/providers/discover-clis'))
+  async discoverClis(lang = 'tr'): Promise<{ clis: DiscoveredCli[] }> {
+    return handleResponse(
+      await fetch(`/api/providers/discover-clis?lang=${encodeURIComponent(lang)}`)
+    )
   },
   async getAuditProfiles(lang = 'tr'): Promise<{ profiles: AuditProfile[] }> {
     return handleResponse(
@@ -272,27 +274,27 @@ export function getAgentColor(codename: string, teamCodenames: string[]) {
   return AGENT_COLORS[(idx >= 0 ? idx : 0) % AGENT_COLORS.length]
 }
 
-export function statusLabel(status: string): { label: string; color: string } {
+export function statusColor(status: string): string {
   switch (status) {
     case 'idle':
-      return { label: 'Hazır', color: 'bg-[#efe9de] text-[#3d3d3a] border border-[#e6dfd8]' }
+      return 'bg-[#efe9de] text-[#3d3d3a] border border-[#e6dfd8]'
     case 'running':
-      return { label: 'Çalışıyor', color: 'bg-[#f7e9e3] text-[#9e4c32] border border-[#cc785c]/35' }
+      return 'bg-[#f7e9e3] text-[#9e4c32] border border-[#cc785c]/35'
     case 'paused':
-      return { label: 'Duraklatıldı', color: 'bg-[#f6ead9] text-[#8c5718] border border-[#d4a017]/40' }
+      return 'bg-[#f6ead9] text-[#8c5718] border border-[#d4a017]/40'
     case 'stopped':
-      return { label: 'Durduruldu', color: 'bg-[#efe9de] text-[#6c6a64] border border-[#d9cfc2]' }
+      return 'bg-[#efe9de] text-[#6c6a64] border border-[#d9cfc2]'
     case 'synthesizing':
-      return { label: 'Sentezleniyor', color: 'bg-[#e5f1ee] text-[#1f5c51] border border-[#2d7a6c]/30' }
+      return 'bg-[#e5f1ee] text-[#1f5c51] border border-[#2d7a6c]/30'
     case 'awaiting_approval':
-      return { label: 'Onay Bekliyor', color: 'bg-[#f6ead9] text-[#7c4d14] border border-[#e8a55a]/50' }
+      return 'bg-[#f6ead9] text-[#7c4d14] border border-[#e8a55a]/50'
     case 'deadlock_review':
-      return { label: 'Karar Bekliyor', color: 'bg-[#fae8e8] text-[#9c2f2f] border border-[#c64545]/35' }
+      return 'bg-[#fae8e8] text-[#9c2f2f] border border-[#c64545]/35'
     case 'completed':
-      return { label: 'Tamamlandı', color: 'bg-[#e6f3e9] text-[#286336] border border-[#5db872]/40' }
+      return 'bg-[#e6f3e9] text-[#286336] border border-[#5db872]/40'
     case 'failed':
-      return { label: 'Hata', color: 'bg-[#fae8e8] text-[#9c2f2f] border border-[#c64545]/40' }
+      return 'bg-[#fae8e8] text-[#9c2f2f] border border-[#c64545]/40'
     default:
-      return { label: status, color: 'bg-[#efe9de] text-[#3d3d3a]' }
+      return 'bg-[#efe9de] text-[#3d3d3a]'
   }
 }

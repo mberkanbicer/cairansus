@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import ctypes
 import json
+import os
 import shutil
+import sys
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -12,6 +18,75 @@ from typing import Any
 import aiosqlite
 
 from consensus.config import DEFAULT_TEAM, AgentPersona, get_default_db_path
+
+_DPAPI_PREFIX = "dpapi:"
+
+
+class _WinDataBlob(ctypes.Structure):
+    _fields_ = [
+        ("cbData", ctypes.c_uint32),
+        ("pbData", ctypes.POINTER(ctypes.c_char)),
+    ]
+
+
+def _protect_secret(secret: str) -> str:
+    """Encrypt API key secret at rest using Windows DPAPI when available."""
+    if sys.platform != "win32":
+        return secret
+    try:
+        raw = secret.encode("utf-8")
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        in_blob = _WinDataBlob(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        out_blob = _WinDataBlob()
+        ok = ctypes.windll.crypt32.CryptProtectData(
+            ctypes.byref(in_blob),
+            None,
+            None,
+            None,
+            None,
+            0,
+            ctypes.byref(out_blob),
+        )
+        if not ok:
+            return secret
+        try:
+            protected = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return _DPAPI_PREFIX + base64.b64encode(protected).decode("ascii")
+        finally:
+            ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+    except Exception:
+        return secret
+
+
+def _unprotect_secret(stored: str) -> str:
+    """Decrypt DPAPI-protected API keys transparently; legacy plaintext passes through."""
+    if not stored.startswith(_DPAPI_PREFIX):
+        return stored
+    if sys.platform != "win32":
+        return stored
+    try:
+        raw = base64.b64decode(stored[len(_DPAPI_PREFIX) :])
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        in_blob = _WinDataBlob(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        out_blob = _WinDataBlob()
+        ok = ctypes.windll.crypt32.CryptUnprotectData(
+            ctypes.byref(in_blob),
+            None,
+            None,
+            None,
+            None,
+            0,
+            ctypes.byref(out_blob),
+        )
+        if not ok:
+            return stored
+        try:
+            plain = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return plain.decode("utf-8")
+        finally:
+            ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+    except Exception:
+        return stored
 
 
 def _utc_now() -> str:
@@ -152,6 +227,9 @@ class BlackboardDB:
 
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = (db_path if db_path is not None else get_default_db_path()).resolve()
+        self._shared_conn: aiosqlite.Connection | None = None
+        self._shared_loop: asyncio.AbstractEventLoop | None = None
+        self._shared_lock: asyncio.Lock | None = None
 
     def _migrate_legacy_db_if_needed(self) -> None:
         default_path = get_default_db_path()
@@ -172,13 +250,51 @@ class BlackboardDB:
         conn = await aiosqlite.connect(str(self.db_path))
         conn.row_factory = aiosqlite.Row
         await conn.execute("PRAGMA foreign_keys = ON;")
-        await conn.execute("PRAGMA busy_timeout = 5000;")
+        await conn.execute("PRAGMA busy_timeout = 10000;")
         return conn
+
+    async def open(self) -> None:
+        """Open a persistent loop-bound connection (used by FastAPI lifespan)."""
+        loop = asyncio.get_running_loop()
+        if self._shared_conn is not None and self._shared_loop is loop:
+            return
+        await self.close()
+        self._shared_conn = await self._connect()
+        self._shared_loop = loop
+        self._shared_lock = asyncio.Lock()
+
+    async def close(self) -> None:
+        """Close the persistent shared connection cleanly."""
+        conn = self._shared_conn
+        self._shared_conn = None
+        self._shared_loop = None
+        self._shared_lock = None
+        if conn is not None:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
+    @asynccontextmanager
+    async def _connection(self):
+        loop = asyncio.get_running_loop()
+        if (
+            self._shared_conn is not None
+            and self._shared_loop is loop
+            and self._shared_lock is not None
+        ):
+            async with self._shared_lock:
+                yield self._shared_conn
+            return
+        conn = await self._connect()
+        try:
+            yield conn
+        finally:
+            await conn.close()
 
     async def init(self) -> None:
         self._migrate_legacy_db_if_needed()
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute("PRAGMA journal_mode = WAL;")
             await conn.execute("PRAGMA synchronous = NORMAL;")
             await conn.executescript(SCHEMA_SQL)
@@ -206,8 +322,11 @@ class BlackboardDB:
                 (_utc_now(),),
             )
             await conn.commit()
-        finally:
-            await conn.close()
+        if sys.platform != "win32" and self.db_path.exists():
+            try:
+                os.chmod(self.db_path, 0o600)
+            except OSError:
+                pass
 
     async def create_session(
         self,
@@ -227,8 +346,7 @@ class BlackboardDB:
         extra_json = json.dumps(list(allowed_extra_dirs or []), ensure_ascii=False)
         lang_code = (language or "tr").strip().lower() or "tr"
 
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO sessions (
@@ -258,26 +376,18 @@ class BlackboardDB:
             row = await cursor.fetchone()
             assert row is not None
             return _row_to_session(row)
-        finally:
-            await conn.close()
 
     async def get_session(self, session_id: str) -> dict[str, Any] | None:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
             row = await cursor.fetchone()
             return _row_to_session(row) if row else None
-        finally:
-            await conn.close()
 
     async def list_sessions(self) -> list[dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC")
             rows = await cursor.fetchall()
             return [_row_to_session(r) for r in rows]
-        finally:
-            await conn.close()
 
     async def update_session_state(
         self,
@@ -300,8 +410,7 @@ class BlackboardDB:
             params.append(current_round)
         params.append(session_id)
 
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 f"UPDATE sessions SET {', '.join(updates)} WHERE id = ?",
                 params,
@@ -310,8 +419,6 @@ class BlackboardDB:
             cursor = await conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
             row = await cursor.fetchone()
             return _row_to_session(row) if row else None
-        finally:
-            await conn.close()
 
     async def update_session_team(
         self,
@@ -321,8 +428,7 @@ class BlackboardDB:
         """Persist an updated team roster (e.g. toggling a quota-exhausted member) for a session."""
         now = _utc_now()
         team_json = json.dumps([p.model_dump() for p in team], ensure_ascii=False)
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 "UPDATE sessions SET team_json = ?, updated_at = ? WHERE id = ?",
                 (team_json, now, session_id),
@@ -331,22 +437,16 @@ class BlackboardDB:
             cursor = await conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
             row = await cursor.fetchone()
             return _row_to_session(row) if row else None
-        finally:
-            await conn.close()
 
     async def delete_session(self, session_id: str) -> bool:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             await conn.commit()
             return cursor.rowcount > 0
-        finally:
-            await conn.close()
 
     async def clear_session_data(self, session_id: str) -> dict[str, Any] | None:
         now = _utc_now()
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute("DELETE FROM entries WHERE session_id = ?", (session_id,))
             await conn.execute("DELETE FROM user_notes WHERE session_id = ?", (session_id,))
             await conn.execute("DELETE FROM artifacts WHERE session_id = ?", (session_id,))
@@ -362,8 +462,6 @@ class BlackboardDB:
             cursor = await conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
             row = await cursor.fetchone()
             return _row_to_session(row) if row else None
-        finally:
-            await conn.close()
 
     async def clear_phase_data(self, session_id: str, phase: str) -> dict[str, Any] | None:
         """Delete only the specified phase's entries and artifact, preserving prior phases and notes."""
@@ -376,8 +474,7 @@ class BlackboardDB:
         if artifact_kind is None:
             raise ValueError(f"Unknown phase: {phase}")
         now = _utc_now()
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 "DELETE FROM entries WHERE session_id = ? AND phase = ?",
                 (session_id, phase),
@@ -398,8 +495,6 @@ class BlackboardDB:
             cursor = await conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
             row = await cursor.fetchone()
             return _row_to_session(row) if row else None
-        finally:
-            await conn.close()
 
     async def add_entry(
         self,
@@ -420,8 +515,7 @@ class BlackboardDB:
         now = _utc_now()
         payload_json = json.dumps(payload, ensure_ascii=False) if payload is not None else None
         usage_json = json.dumps(usage, ensure_ascii=False) if usage is not None else None
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 """
                 INSERT INTO entries (
@@ -456,8 +550,6 @@ class BlackboardDB:
             row = await fetch.fetchone()
             assert row is not None
             return _row_to_entry(row)
-        finally:
-            await conn.close()
 
     async def list_entries(
         self,
@@ -465,8 +557,7 @@ class BlackboardDB:
         *,
         phase: str | None = None,
     ) -> list[dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             if phase is not None:
                 cursor = await conn.execute(
                     """
@@ -487,8 +578,6 @@ class BlackboardDB:
                 )
             rows = await cursor.fetchall()
             return [_row_to_entry(r) for r in rows]
-        finally:
-            await conn.close()
 
     async def add_user_note(
         self,
@@ -499,8 +588,7 @@ class BlackboardDB:
         content: str,
     ) -> dict[str, Any]:
         now = _utc_now()
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 """
                 INSERT INTO user_notes (session_id, phase, round_number, content, created_at)
@@ -522,8 +610,6 @@ class BlackboardDB:
                 "content": content.strip(),
                 "created_at": now,
             }
-        finally:
-            await conn.close()
 
     async def list_user_notes(
         self,
@@ -531,8 +617,7 @@ class BlackboardDB:
         *,
         phase: str | None = None,
     ) -> list[dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             if phase is not None:
                 cursor = await conn.execute(
                     """
@@ -549,8 +634,6 @@ class BlackboardDB:
                 )
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
-        finally:
-            await conn.close()
 
     async def save_artifact(
         self,
@@ -562,8 +645,7 @@ class BlackboardDB:
     ) -> dict[str, Any]:
         now = _utc_now()
         payload_json = json.dumps(payload, ensure_ascii=False)
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 """
                 INSERT INTO artifacts (session_id, kind, payload_json, markdown, created_at)
@@ -584,16 +666,13 @@ class BlackboardDB:
                 "markdown": markdown,
                 "created_at": now,
             }
-        finally:
-            await conn.close()
 
     async def get_latest_artifact(
         self,
         session_id: str,
         kind: str,
     ) -> dict[str, Any] | None:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 """
                 SELECT * FROM artifacts
@@ -614,8 +693,6 @@ class BlackboardDB:
                 "markdown": row["markdown"],
                 "created_at": row["created_at"],
             }
-        finally:
-            await conn.close()
 
     async def upsert_quota(self, snapshot: dict[str, Any]) -> dict[str, Any]:
         provider = str(snapshot["provider"])
@@ -626,8 +703,7 @@ class BlackboardDB:
         source = str(snapshot.get("source") or "")
         updated_at = str(snapshot.get("updated_at") or _utc_now())
 
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 "SELECT * FROM provider_quotas WHERE provider = ?",
                 (provider,),
@@ -637,7 +713,6 @@ class BlackboardDB:
                 base_five = five_pct
                 base_week = week_pct
             else:
-                # Reset baseline when quota window rolls over (reset timestamp changed).
                 if five_reset and existing["five_hour_resets_at"] and five_reset != existing["five_hour_resets_at"]:
                     base_five = five_pct
                 else:
@@ -687,15 +762,12 @@ class BlackboardDB:
                 ),
             )
             await conn.commit()
-        finally:
-            await conn.close()
 
         quotas = await self.list_quotas()
         return quotas[provider]
 
     async def list_quotas(self) -> dict[str, dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute("SELECT * FROM provider_quotas")
             rows = await cursor.fetchall()
             out: dict[str, dict[str, Any]] = {}
@@ -726,12 +798,9 @@ class BlackboardDB:
                     "updated_at": r["updated_at"],
                 }
             return out
-        finally:
-            await conn.close()
 
     async def reset_quota_baselines(self) -> dict[str, dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 """
                 UPDATE provider_quotas
@@ -740,13 +809,10 @@ class BlackboardDB:
                 """
             )
             await conn.commit()
-        finally:
-            await conn.close()
         return await self.list_quotas()
 
     async def get_default_team(self) -> list[dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 "SELECT value_json FROM app_settings WHERE key = 'default_team'"
             )
@@ -756,14 +822,11 @@ class BlackboardDB:
                 if isinstance(parsed, list) and parsed:
                     return [AgentPersona.model_validate(item).model_dump() for item in parsed]
             return [p.model_dump() for p in DEFAULT_TEAM]
-        finally:
-            await conn.close()
 
     async def save_default_team(self, team: list[AgentPersona]) -> list[dict[str, Any]]:
         payload = [p.model_dump() for p in team]
         now = _utc_now()
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO app_settings (key, value_json, updated_at)
@@ -776,8 +839,6 @@ class BlackboardDB:
             )
             await conn.commit()
             return payload
-        finally:
-            await conn.close()
 
     @staticmethod
     def _mask_secret(secret: str) -> str:
@@ -795,9 +856,9 @@ class BlackboardDB:
         clean_id = (key_id or uuid.uuid4().hex[:12]).strip()
         clean_label = label.strip()
         clean_secret = secret.strip()
+        stored_secret = _protect_secret(clean_secret)
         now = _utc_now()
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO api_keys (id, label, secret, created_at)
@@ -806,7 +867,7 @@ class BlackboardDB:
                     label = excluded.label,
                     secret = excluded.secret
                 """,
-                (clean_id, clean_label, clean_secret, now),
+                (clean_id, clean_label, stored_secret, now),
             )
             await conn.commit()
             return {
@@ -815,12 +876,9 @@ class BlackboardDB:
                 "masked": self._mask_secret(clean_secret),
                 "created_at": now,
             }
-        finally:
-            await conn.close()
 
     async def list_api_keys(self) -> list[dict[str, Any]]:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 "SELECT id, label, secret, created_at FROM api_keys ORDER BY created_at DESC"
             )
@@ -829,31 +887,23 @@ class BlackboardDB:
                 {
                     "id": r["id"],
                     "label": r["label"],
-                    "masked": self._mask_secret(r["secret"]),
+                    "masked": self._mask_secret(_unprotect_secret(str(r["secret"]))),
                     "created_at": r["created_at"],
                 }
                 for r in rows
             ]
-        finally:
-            await conn.close()
 
     async def get_api_key_secret(self, key_id: str) -> str | None:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute(
                 "SELECT secret FROM api_keys WHERE id = ?",
                 (key_id,),
             )
             row = await cursor.fetchone()
-            return str(row["secret"]) if row is not None else None
-        finally:
-            await conn.close()
+            return _unprotect_secret(str(row["secret"])) if row is not None else None
 
     async def delete_api_key(self, key_id: str) -> bool:
-        conn = await self._connect()
-        try:
+        async with self._connection() as conn:
             cursor = await conn.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
             await conn.commit()
             return cursor.rowcount > 0
-        finally:
-            await conn.close()

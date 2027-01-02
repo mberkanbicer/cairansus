@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx
 
@@ -39,14 +41,51 @@ DEFAULT_ENV_VARS: dict[ApiKind, str] = {
     "gemini_api": "GEMINI_API_KEY",
 }
 
+DEFAULT_CONTEXT_WINDOWS: dict[ApiKind, int] = {
+    "openai_api": 200_000,
+    "anthropic_api": 200_000,
+    "gemini_api": 1_000_000,
+}
+
 MAX_TOOL_ROUNDS = 10
 
 
 def _is_local_base_url(base_url: str | None) -> bool:
     if not base_url:
         return False
-    lower = base_url.lower()
-    return "localhost" in lower or "127.0.0.1" in lower or "::1" in lower
+    try:
+        parsed = urlparse(base_url.strip())
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    return host in {"localhost", "127.0.0.1", "::1"}
+
+
+def _supports_reasoning_effort(model: str | None) -> bool:
+    if not model:
+        return False
+    m = model.strip().lower()
+    return (
+        m.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6"))
+        or "reasoner" in m
+        or "thinking" in m
+        or "deepseek-r1" in m
+    )
+
+
+def _remaining_timeout(deadline: float, idle_seconds: float, provider_label: str) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError(f"API request exceeded max timeout for {provider_label}")
+    return min(float(idle_seconds), remaining)
+
+
+def _finalize_api_context_fill(usage: UsageMetrics, last_turn_input: int, api_kind: ApiKind) -> None:
+    window = DEFAULT_CONTEXT_WINDOWS[api_kind]
+    usage.context_window = window
+    occupancy = last_turn_input if last_turn_input > 0 else usage.input_tokens
+    if window > 0 and occupancy > 0:
+        usage.context_fill_pct = min(100.0, round(100.0 * occupancy / window, 1))
 
 
 def _execute_ro_tool(server: ReadOnlyRepoServer, name: str, args: dict[str, Any]) -> str:
@@ -134,6 +173,7 @@ class ApiModelProvider(ModelProvider):
         base_url: str,
         ro_server: ReadOnlyRepoServer,
         system_with_schema: str,
+        deadline: float,
     ) -> tuple[str, UsageMetrics]:
         url = f"{base_url.rstrip('/')}/chat/completions"
         headers: dict[str, str] = {"Content-Type": "application/json"}
@@ -156,25 +196,39 @@ class ApiModelProvider(ModelProvider):
             {"role": "user", "content": request.user_prompt},
         ]
         usage = UsageMetrics(num_turns=0)
+        last_turn_input = 0
+        send_reasoning = (
+            request.persona.effort in ("low", "medium", "high")
+            and _supports_reasoning_effort(request.persona.model)
+        )
 
         for _ in range(MAX_TOOL_ROUNDS):
+            read_timeout = _remaining_timeout(deadline, request.idle_timeout_seconds, "openai_api")
             body: dict[str, Any] = {
                 "model": request.persona.model,
                 "messages": messages,
                 "tools": tools,
                 "tool_choice": "auto",
             }
-            if request.persona.effort in ("low", "medium", "high"):
+            if send_reasoning:
                 body["reasoning_effort"] = request.persona.effort
-            resp = await client.post(url, headers=headers, json=body)
+            resp = await client.post(url, headers=headers, json=body, timeout=read_timeout)
+            if resp.status_code == 400 and send_reasoning and "reasoning_effort" in resp.text.lower():
+                send_reasoning = False
+                body.pop("reasoning_effort", None)
+                resp = await client.post(url, headers=headers, json=body, timeout=read_timeout)
             resp.raise_for_status()
             data = resp.json()
 
             u = data.get("usage") or {}
+            turn_inp = int(u.get("prompt_tokens") or 0)
+            turn_out = int(u.get("completion_tokens") or 0)
             usage.num_turns += 1
-            usage.input_tokens += int(u.get("prompt_tokens") or 0)
-            usage.output_tokens += int(u.get("completion_tokens") or 0)
+            usage.input_tokens += turn_inp
+            usage.output_tokens += turn_out
             usage.total_tokens = usage.input_tokens + usage.output_tokens
+            if turn_inp > 0:
+                last_turn_input = turn_inp
 
             msg = ((data.get("choices") or [{}])[0]).get("message") or {}
             tool_calls = msg.get("tool_calls") or []
@@ -182,6 +236,7 @@ class ApiModelProvider(ModelProvider):
                 content = msg.get("content") or ""
                 if isinstance(content, list):
                     content = "".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
+                _finalize_api_context_fill(usage, last_turn_input, "openai_api")
                 return str(content), usage
 
             messages.append(msg)
@@ -201,7 +256,7 @@ class ApiModelProvider(ModelProvider):
                         summary=f"{name}({', '.join(f'{k}={v}' for k, v in args.items())})"[:140],
                     ),
                 )
-                result_text = _execute_ro_tool(ro_server, name, args)
+                result_text = await asyncio.to_thread(_execute_ro_tool, ro_server, name, args)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tc.get("id", name),
@@ -218,6 +273,7 @@ class ApiModelProvider(ModelProvider):
         base_url: str,
         ro_server: ReadOnlyRepoServer,
         system_with_schema: str,
+        deadline: float,
     ) -> tuple[str, UsageMetrics]:
         url = f"{base_url.rstrip('/')}/messages"
         headers: dict[str, str] = {
@@ -239,8 +295,10 @@ class ApiModelProvider(ModelProvider):
             {"role": "user", "content": request.user_prompt},
         ]
         usage = UsageMetrics(num_turns=0)
+        last_turn_input = 0
 
         for _ in range(MAX_TOOL_ROUNDS):
+            read_timeout = _remaining_timeout(deadline, request.idle_timeout_seconds, "anthropic_api")
             body: dict[str, Any] = {
                 "model": request.persona.model,
                 "max_tokens": 8192,
@@ -248,21 +306,27 @@ class ApiModelProvider(ModelProvider):
                 "messages": messages,
                 "tools": tools,
             }
-            resp = await client.post(url, headers=headers, json=body)
+            resp = await client.post(url, headers=headers, json=body, timeout=read_timeout)
             resp.raise_for_status()
             data = resp.json()
 
             u = data.get("usage") or {}
+            turn_inp = int(u.get("input_tokens") or 0)
+            turn_out = int(u.get("output_tokens") or 0)
+            turn_cache = int(u.get("cache_read_input_tokens") or 0)
             usage.num_turns += 1
-            usage.input_tokens += int(u.get("input_tokens") or 0)
-            usage.output_tokens += int(u.get("output_tokens") or 0)
-            usage.cache_read_tokens += int(u.get("cache_read_input_tokens") or 0)
-            usage.total_tokens = usage.input_tokens + usage.output_tokens
+            usage.input_tokens += turn_inp
+            usage.output_tokens += turn_out
+            usage.cache_read_tokens += turn_cache
+            usage.total_tokens = usage.input_tokens + usage.cache_read_tokens + usage.output_tokens
+            if turn_inp + turn_cache > 0:
+                last_turn_input = turn_inp + turn_cache
 
             content = data.get("content") or []
             tool_uses = [block for block in content if isinstance(block, dict) and block.get("type") == "tool_use"]
             if not tool_uses:
                 texts = [str(b.get("text", "")) for b in content if isinstance(b, dict) and b.get("type") == "text"]
+                _finalize_api_context_fill(usage, last_turn_input, "anthropic_api")
                 return "\n".join(texts), usage
 
             messages.append({"role": "assistant", "content": content})
@@ -278,7 +342,7 @@ class ApiModelProvider(ModelProvider):
                         summary=f"{name}({', '.join(f'{k}={v}' for k, v in args.items())})"[:140],
                     ),
                 )
-                result_text = _execute_ro_tool(ro_server, name, args)
+                result_text = await asyncio.to_thread(_execute_ro_tool, ro_server, name, args)
                 tool_results.append({
                     "type": "tool_result",
                     "tool_use_id": tu.get("id", name),
@@ -296,6 +360,7 @@ class ApiModelProvider(ModelProvider):
         base_url: str,
         ro_server: ReadOnlyRepoServer,
         system_with_schema: str,
+        deadline: float,
     ) -> tuple[str, UsageMetrics]:
         model = request.persona.model or ""
         url = f"{base_url.rstrip('/')}/models/{model}:generateContent"
@@ -329,23 +394,31 @@ class ApiModelProvider(ModelProvider):
             {"role": "user", "parts": [{"text": request.user_prompt}]},
         ]
         usage = UsageMetrics(num_turns=0)
+        last_turn_input = 0
 
         for _ in range(MAX_TOOL_ROUNDS):
+            read_timeout = _remaining_timeout(deadline, request.idle_timeout_seconds, "gemini_api")
             body: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": system_with_schema}]},
                 "contents": contents,
                 "tools": [{"functionDeclarations": function_declarations}],
             }
-            resp = await client.post(url, headers=headers, json=body)
+            resp = await client.post(url, headers=headers, json=body, timeout=read_timeout)
             resp.raise_for_status()
             data = resp.json()
 
             u = data.get("usageMetadata") or {}
+            turn_inp = int(u.get("promptTokenCount") or 0)
+            turn_out = int(u.get("candidatesTokenCount") or 0)
+            turn_think = int(u.get("thoughtsTokenCount") or 0)
+            turn_total = int(u.get("totalTokenCount") or (turn_inp + turn_out + turn_think))
             usage.num_turns += 1
-            usage.input_tokens += int(u.get("promptTokenCount") or 0)
-            usage.output_tokens += int(u.get("candidatesTokenCount") or 0)
-            usage.thinking_tokens += int(u.get("thoughtsTokenCount") or 0)
-            usage.total_tokens = int(u.get("totalTokenCount") or (usage.input_tokens + usage.output_tokens))
+            usage.input_tokens += turn_inp
+            usage.output_tokens += turn_out
+            usage.thinking_tokens += turn_think
+            usage.total_tokens += turn_total
+            if turn_inp > 0:
+                last_turn_input = turn_inp
 
             cand = (data.get("candidates") or [{}])[0]
             content_obj = cand.get("content") or {"role": "model", "parts": []}
@@ -353,6 +426,7 @@ class ApiModelProvider(ModelProvider):
             fn_calls = [p["functionCall"] for p in parts if isinstance(p, dict) and "functionCall" in p]
             if not fn_calls:
                 texts = [str(p.get("text", "")) for p in parts if isinstance(p, dict) and "text" in p]
+                _finalize_api_context_fill(usage, last_turn_input, "gemini_api")
                 return "\n".join(texts), usage
 
             contents.append(content_obj)
@@ -368,7 +442,7 @@ class ApiModelProvider(ModelProvider):
                         summary=f"{name}({', '.join(f'{k}={v}' for k, v in args.items())})"[:140],
                     ),
                 )
-                result_text = _execute_ro_tool(ro_server, name, args)
+                result_text = await asyncio.to_thread(_execute_ro_tool, ro_server, name, args)
                 response_parts.append({
                     "functionResponse": {
                         "name": name,
@@ -438,17 +512,19 @@ class ApiModelProvider(ModelProvider):
             ),
         )
 
+        deadline = start + float(request.timeout_seconds)
+
         async def _execute_with_client(client: httpx.AsyncClient) -> tuple[str, UsageMetrics]:
             if self._api_kind == "openai_api":
                 return await self._run_openai(
-                    client, request, api_key, base_url, ro_server, system_with_schema
+                    client, request, api_key, base_url, ro_server, system_with_schema, deadline
                 )
             if self._api_kind == "anthropic_api":
                 return await self._run_anthropic(
-                    client, request, api_key, base_url, ro_server, system_with_schema
+                    client, request, api_key, base_url, ro_server, system_with_schema, deadline
                 )
             return await self._run_gemini(
-                client, request, api_key, base_url, ro_server, system_with_schema
+                client, request, api_key, base_url, ro_server, system_with_schema, deadline
             )
 
         try:

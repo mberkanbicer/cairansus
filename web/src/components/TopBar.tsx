@@ -25,14 +25,14 @@ import type {
 } from '../types'
 import { api } from '../api'
 
-const PROVIDER_TYPE_OPTIONS: Array<{ value: ProviderKind; label: string; short: string }> = [
-  { value: 'claude', label: 'Claude CLI (Abonelik)', short: 'claude' },
-  { value: 'codex', label: 'Codex CLI (Abonelik)', short: 'codex' },
-  { value: 'agy', label: 'Antigravity CLI (Abonelik)', short: 'agy' },
-  { value: 'custom_cli', label: 'Özel CLI', short: 'CLI' },
-  { value: 'openai_api', label: 'OpenAI / Uyumlu API', short: 'API' },
-  { value: 'anthropic_api', label: 'Anthropic API', short: 'API' },
-  { value: 'gemini_api', label: 'Gemini API', short: 'API' },
+const PROVIDER_TYPE_OPTIONS: Array<{ value: ProviderKind; key: string; short: string }> = [
+  { value: 'claude', key: 'topbar.provider.claude', short: 'claude' },
+  { value: 'codex', key: 'topbar.provider.codex', short: 'codex' },
+  { value: 'agy', key: 'topbar.provider.agy', short: 'agy' },
+  { value: 'custom_cli', key: 'topbar.provider.custom_cli', short: 'CLI' },
+  { value: 'openai_api', key: 'topbar.provider.openai_api', short: 'API' },
+  { value: 'anthropic_api', key: 'topbar.provider.anthropic_api', short: 'API' },
+  { value: 'gemini_api', key: 'topbar.provider.gemini_api', short: 'API' },
 ]
 
 function isBuiltinCli(kind: ProviderKind): boolean {
@@ -54,10 +54,10 @@ function quotaTone(pct: number | null): string {
   return 'bg-[#fae8e8] text-[#9c2f2f] border-[#c64545]/35'
 }
 
-function formatReset(iso: string | null): string {
+function formatReset(iso: string | null, locale: string): string {
   if (!iso) return '-'
   try {
-    return new Date(iso).toLocaleString('tr-TR', {
+    return new Date(iso).toLocaleString(locale, {
       day: '2-digit',
       month: '2-digit',
       hour: '2-digit',
@@ -74,13 +74,14 @@ function formatDelta(delta: number | null): string {
 }
 
 function QuotaBadges({ quota }: { quota: ProviderQuota | null }) {
+  const { locale, t } = useI18n()
   if (!quota || (quota.five_hour_remaining_pct === null && quota.weekly_remaining_pct === null)) {
     return (
       <span
         className="rounded border border-[#e6dfd8] bg-[#efe9de] px-1.5 py-0.5 font-mono text-[10px] text-[#8e8b82]"
-        title="İlk tur çalıştırıldığında otomatik güncellenir"
+        title={t('topbar.quotaEmptyTip')}
       >
-        5s — · 7g —
+        {t('topbar.quota5hShort')} — · {t('topbar.quota7dShort')} —
       </span>
     )
   }
@@ -90,18 +91,18 @@ function QuotaBadges({ quota }: { quota: ProviderQuota | null }) {
       {quota.five_hour_remaining_pct !== null && (
         <span
           className={`rounded border px-1.5 py-0.5 ${quotaTone(quota.five_hour_remaining_pct)}`}
-          title={`5 saatlik kalan limit · Sıfırlanma: ${formatReset(quota.five_hour_resets_at)}`}
+          title={t('topbar.quota5hTip', { reset: formatReset(quota.five_hour_resets_at, locale) })}
         >
-          5s %{quota.five_hour_remaining_pct.toFixed(0)}
+          {t('topbar.quota5hShort')} %{quota.five_hour_remaining_pct.toFixed(0)}
           {formatDelta(quota.five_hour_delta)}
         </span>
       )}
       {quota.weekly_remaining_pct !== null && (
         <span
           className={`rounded border px-1.5 py-0.5 ${quotaTone(quota.weekly_remaining_pct)}`}
-          title={`Haftalık kalan limit · Sıfırlanma: ${formatReset(quota.weekly_resets_at)}`}
+          title={t('topbar.quota7dTip', { reset: formatReset(quota.weekly_resets_at, locale) })}
         >
-          7g %{quota.weekly_remaining_pct.toFixed(0)}
+          {t('topbar.quota7dShort')} %{quota.weekly_remaining_pct.toFixed(0)}
           {formatDelta(quota.weekly_delta)}
         </span>
       )}
@@ -177,9 +178,7 @@ export function TopBar({
   const [showTeamModal, setShowTeamModal] = useState(false)
   const [title, setTitle] = useState('')
   const [targetDir, setTargetDir] = useState('')
-  const [task, setTask] = useState(
-    'Projeyi yalnızca gerçek kaynak kod, testler ve çalışma zamanı yapılandırmalarına bakarak derinlemesine denetleyin: (1) Bug ve kök neden analizi, (2) placeholder/mock/dummy/stub ve TODO/FIXME/NotImplemented kalıntıları, (3) eksik/hatalı implementasyonlar, (4) gri alanlar ve (5) güvenlik, performans, mimari iyileştirme önerileri.'
-  )
+  const [task, setTask] = useState('')
   const [auditProfiles, setAuditProfiles] = useState<AuditProfile[]>([])
   const [selectedProfileId, setSelectedProfileId] = useState<string>('full_deep_audit')
   const [maxRounds, setMaxRounds] = useState(3)
@@ -217,27 +216,38 @@ export function TopBar({
 
   useEffect(() => {
     if (!showNewModal) return
+    let cancelled = false
     api
       .getRecentFolders()
-      .then((res) => setRecentFolders(res.folders))
+      .then((res) => {
+        if (!cancelled) setRecentFolders(res.folders)
+      })
       .catch(() => {})
     api
       .getAuditProfiles(locale)
       .then((res) => {
+        if (cancelled) return
         setAuditProfiles(res.profiles)
-        const activeProf = res.profiles.find((p) => p.id === selectedProfileId)
-        if (activeProf && activeProf.id !== 'custom' && activeProf.task) {
-          setTask(activeProf.task)
-        } else if (selectedProfileId !== 'custom') {
+        setSelectedProfileId((curId) => {
+          if (curId === 'custom') return curId
+          const activeProf = res.profiles.find((p) => p.id === curId)
+          if (activeProf && activeProf.task) {
+            setTask(activeProf.task)
+            return curId
+          }
           const def = res.profiles.find((p) => p.id === 'full_deep_audit')
           if (def && def.task) {
             setTask(def.task)
-            setSelectedProfileId(def.id)
+            return def.id
           }
-        }
+          return curId
+        })
       })
       .catch(() => {})
-  }, [showNewModal, locale, selectedProfileId])
+    return () => {
+      cancelled = true
+    }
+  }, [showNewModal, locale])
 
   const handlePickFolder = async () => {
     setPickingFolder(true)
@@ -283,7 +293,7 @@ export function TopBar({
     setDiscoveringClis(true)
     setTeamError(null)
     try {
-      const res = await api.discoverClis()
+      const res = await api.discoverClis(locale)
       setDiscoveredClis(res.clis)
     } catch (err) {
       setTeamError(err instanceof Error ? err.message : String(err))
@@ -362,7 +372,7 @@ export function TopBar({
     if (!member) return
     setTestResults((prev) => ({
       ...prev,
-      [idx]: { ok: false, detail: 'Test ediliyor...', loading: true },
+      [idx]: { ok: false, detail: t('topbar.testing'), loading: true },
     }))
     try {
       const res = await api.testTeamMember(member)
@@ -410,16 +420,16 @@ export function TopBar({
       api_key_id: t.api_key_id?.trim() ? t.api_key_id.trim() : null,
     }))
     if (cleaned.some((m) => !m.codename)) {
-      setTeamError('Her ekip üyesinin boş olmayan bir kod adı olmalıdır.')
+      setTeamError(t('topbar.errCodenameRequired'))
       return
     }
     const unique = new Set(cleaned.map((m) => m.codename.toLowerCase()))
     if (unique.size !== cleaned.length) {
-      setTeamError('Kod adları birbirinden benzersiz olmalıdır.')
+      setTeamError(t('topbar.errCodenameUnique'))
       return
     }
     if (!cleaned.some((m) => m.enabled !== false)) {
-      setTeamError('En az bir ekip üyesi aktif olmalıdır.')
+      setTeamError(t('topbar.errMinOneActive'))
       return
     }
     setSavingTeam(true)
@@ -437,7 +447,7 @@ export function TopBar({
     e.preventDefault()
     setFormError(null)
     if (!title.trim() || !targetDir.trim() || !task.trim()) {
-      setFormError('Başlık, proje klasör yolu ve görev açıklaması zorunludur.')
+      setFormError(t('topbar.formRequiredError'))
       return
     }
     setSubmitting(true)
@@ -548,8 +558,8 @@ export function TopBar({
                 }`}
                 title={
                   enabled
-                    ? pStatus?.detail ?? `${member.provider} (${member.model ?? member.cli_command ?? 'yapılandırılmadı'})`
-                    : `${member.codename} pasif — yeni oturumlarda çalıştırılmaz`
+                    ? pStatus?.detail ?? `${member.provider} (${member.model ?? member.cli_command ?? t('topbar.unconfigured')})`
+                    : t('topbar.passiveTooltip', { name: member.codename })
                 }
               >
                 <button
@@ -558,7 +568,7 @@ export function TopBar({
                   className={`inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-[10px] font-medium transition ${
                     enabled ? 'text-[#141413] hover:bg-[#efe9de]' : 'text-[#8e8b82] hover:bg-[#efe9de]'
                   }`}
-                  title={enabled ? 'Pasifleştir' : 'Aktifleştir'}
+                  title={enabled ? t('topbar.toggleDisable') : t('topbar.toggleEnable')}
                 >
                   <span
                     className={`h-2 w-2 rounded-full ${
@@ -627,7 +637,7 @@ export function TopBar({
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Örn: API Güvenlik ve Mimari İncelemesi"
+                  placeholder={t('topbar.titlePlaceholder')}
                   className="h-10 w-full rounded-lg border border-[#e6dfd8] bg-[#fcfbf8] px-3 text-sm text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#cc785c] focus:ring-2 focus:ring-[#cc785c]/20"
                 />
               </div>
@@ -639,7 +649,7 @@ export function TopBar({
                   <input
                     value={targetDir}
                     onChange={(e) => setTargetDir(e.target.value)}
-                    placeholder="C:\Users\...\Projects\ornek-proje"
+                    placeholder="C:\Users\...\Projects\sample-repo"
                     className="h-10 min-w-0 flex-1 rounded-lg border border-[#e6dfd8] bg-[#fcfbf8] px-3 font-mono text-xs text-[#141413] outline-none placeholder:text-[#8e8b82] focus:border-[#cc785c] focus:ring-2 focus:ring-[#cc785c]/20"
                   />
                   <button
@@ -647,7 +657,7 @@ export function TopBar({
                     disabled={pickingFolder}
                     onClick={handlePickFolder}
                     className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#f5f0e8] px-3 text-xs font-medium text-[#141413] hover:bg-[#efe9de] disabled:opacity-50"
-                    title="Yerel klasör seçici aç"
+                    title={t('topbar.folderPickerTitle')}
                   >
                     <FolderOpen className="h-4 w-4 text-[#cc785c]" />
                     {pickingFolder ? t('topbar.opening') : t('topbar.browse')}
@@ -675,13 +685,15 @@ export function TopBar({
                     className="text-[11px] font-medium text-[#6c6a64] underline hover:text-[#141413]"
                   >
                     {showExtraDirs
-                      ? 'Ek izinli klasörleri gizle'
-                      : `Ek izinli klasör ekle (opsiyonel${extraDirs.length ? ` · ${extraDirs.length} seçili` : ''})`}
+                      ? t('topbar.hideExtraDirs')
+                      : extraDirs.length > 0
+                      ? t('topbar.addExtraDirsCount', { count: extraDirs.length })
+                      : t('topbar.addExtraDirs')}
                   </button>
                   {showExtraDirs && (
                     <div className="mt-1.5 space-y-1.5 rounded-lg border border-[#e6dfd8] bg-[#f5f0e8] p-2.5">
                       <p className="text-[10px] text-[#6c6a64]">
-                        Varsayılan olarak modeller yalnızca hedef klasörü okuyabilir. Başka bir klasöre izin vermek için başta bir kez buraya ekleyin.
+                        {t('topbar.extraDirsHint')}
                       </p>
                       <div className="flex gap-1.5">
                         <input
@@ -701,7 +713,7 @@ export function TopBar({
                           }}
                           className="h-8 rounded border border-[#cc785c]/40 bg-[#f7e9e3] px-2.5 text-[10px] font-medium text-[#8c432b]"
                         >
-                          Ekle
+                          {t('topbar.addBtn')}
                         </button>
                         <button
                           type="button"
@@ -717,7 +729,7 @@ export function TopBar({
                           }}
                           className="h-8 rounded border border-[#e6dfd8] bg-[#faf9f5] px-2 text-[10px] font-medium text-[#141413]"
                         >
-                          Gözat
+                          {t('topbar.browse')}
                         </button>
                       </div>
                       {extraDirs.length > 0 && (
@@ -746,7 +758,7 @@ export function TopBar({
               {auditProfiles.length > 0 && (
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-[#252523]">
-                    Denetim Profili
+                    {t('topbar.auditProfileLabel')}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {auditProfiles.map((prof) => {
@@ -803,12 +815,15 @@ export function TopBar({
                 </div>
                 <div className="text-right text-[11px] leading-relaxed text-[#6c6a64]">
                   <span className="font-medium text-[#252523]">
-                    Aktif ekip ({activeTeam.length}): {activeTeam.map((t) => t.codename).join(' · ')}
+                    {t('topbar.activeTeamSummary', {
+                      count: activeTeam.length,
+                      names: activeTeam.map((m) => m.codename).join(' · '),
+                    })}
                   </span>
                   <br />
                   {activeTeam.length === 1
-                    ? 'Tek aktif model doğrudan analiz & rapor üretir.'
-                    : 'Modeller birbirinin gerçek adını görmez.'}
+                    ? t('topbar.soloTeamHint')
+                    : t('topbar.neutralCodenamesHint')}
                 </div>
               </div>
               {formError && (
@@ -881,7 +896,7 @@ export function TopBar({
                           onChange={(e) => updateMember(idx, { enabled: e.target.checked })}
                           className="h-4 w-4 accent-[#cc785c]"
                         />
-                        <span>{enabled ? 'Aktif' : 'Pasif'}</span>
+                        <span>{enabled ? t('topbar.active') : t('topbar.passive')}</span>
                       </label>
                       <div className="flex items-center gap-2">
                         <button
@@ -889,17 +904,17 @@ export function TopBar({
                           onClick={() => handleTestMember(idx)}
                           className="inline-flex h-7 items-center gap-1 rounded-md border border-[#e6dfd8] bg-[#faf9f5] px-2.5 text-[10px] font-medium text-[#141413] hover:bg-[#efe9de]"
                         >
-                          Test Et
+                          {t('topbar.testBtn')}
                         </button>
                         <button
                           type="button"
                           disabled={draftTeam.length <= 1}
                           onClick={() => handleDeleteMember(idx)}
                           className="inline-flex h-7 items-center gap-1 rounded-md border border-[#c64545]/30 bg-[#fae8e8] px-2 text-[10px] font-medium text-[#9c2f2f] disabled:opacity-40"
-                          title="Üyeyi sil"
+                          title={t('topbar.deleteMemberTitle')}
                         >
                           <Trash2 className="h-3 w-3" />
-                          Sil
+                          {t('topbar.deleteBtn')}
                         </button>
                       </div>
                     </div>
@@ -907,7 +922,7 @@ export function TopBar({
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
                       <div>
                         <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                          Kod Adı
+                          {t('topbar.codenameLabel')}
                         </label>
                         <input
                           value={member.codename}
@@ -917,7 +932,7 @@ export function TopBar({
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                          Sağlayıcı Türü
+                          {t('topbar.providerTypeLabel')}
                         </label>
                         <select
                           value={member.provider}
@@ -939,19 +954,19 @@ export function TopBar({
                         >
                           {PROVIDER_TYPE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
-                              {opt.label}
+                              {t(opt.key)}
                             </option>
                           ))}
                         </select>
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                          Model
+                          {t('topbar.modelLabel')}
                         </label>
                         <input
                           list={`models-${member.provider}-${idx}`}
                           value={member.model ?? ''}
-                          placeholder={isApiProvider(member.provider) ? 'gpt-4.1 / gemini-2.5-pro' : 'Varsayılan'}
+                          placeholder={isApiProvider(member.provider) ? 'gpt-4.1 / gemini-2.5-pro' : t('topbar.defaultOption')}
                           onChange={(e) => updateMember(idx, { model: e.target.value || null })}
                           className="h-9 w-full rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 font-mono text-xs text-[#141413] outline-none focus:border-[#cc785c]"
                         />
@@ -963,14 +978,14 @@ export function TopBar({
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                          Efor / Seviye
+                          {t('topbar.effortLabel')}
                         </label>
                         <select
                           value={member.effort ?? ''}
                           onChange={(e) => updateMember(idx, { effort: e.target.value || null })}
                           className="h-9 w-full rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2 text-xs text-[#141413] outline-none focus:border-[#cc785c]"
                         >
-                          <option value="">Varsayılan</option>
+                          <option value="">{t('topbar.defaultOption')}</option>
                           <option value="low">low</option>
                           <option value="medium">medium</option>
                           <option value="high">high</option>
@@ -983,18 +998,18 @@ export function TopBar({
                       <div className="grid grid-cols-1 gap-2.5 border-t border-[#e6dfd8] pt-3 sm:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                            CLI Komutu veya Tam Yol
+                            {t('topbar.cliCommandLabel')}
                           </label>
                           <input
                             value={member.cli_command ?? ''}
-                            placeholder="Örn: gemini veya C:\tools\mycli.exe"
+                            placeholder={t('topbar.cliCommandPlaceholder')}
                             onChange={(e) => updateMember(idx, { cli_command: e.target.value })}
                             className="h-9 w-full rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 font-mono text-xs text-[#141413] outline-none focus:border-[#cc785c]"
                           />
                         </div>
                         <div>
                           <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                            Argümanlar (boşlukla ayrılmış; {'{prompt}'}, {'{model}'}, {'{cwd}'})
+                            {t('topbar.cliArgsLabel')}
                           </label>
                           <input
                             value={(member.cli_args ?? []).join(' ')}
@@ -1015,18 +1030,18 @@ export function TopBar({
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                           <div>
                             <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                              Base URL (opsiyonel)
+                              {t('topbar.baseUrlLabel')}
                             </label>
                             <input
                               value={member.api_base_url ?? ''}
-                              placeholder="Örn: http://127.0.0.1:11434/v1"
+                              placeholder="http://127.0.0.1:11434/v1"
                               onChange={(e) => updateMember(idx, { api_base_url: e.target.value || null })}
                               className="h-9 w-full rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 font-mono text-xs text-[#141413] outline-none focus:border-[#cc785c]"
                             />
                           </div>
                           <div>
                             <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                              Env Değişkeni (yedek)
+                              {t('topbar.envVarLabel')}
                             </label>
                             <input
                               value={member.api_key_env ?? ''}
@@ -1037,7 +1052,7 @@ export function TopBar({
                           </div>
                           <div>
                             <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.1em] text-[#6c6a64]">
-                              Kayıtlı API Anahtarı
+                              {t('topbar.savedApiKeyLabel')}
                             </label>
                             <div className="flex gap-1.5">
                               <select
@@ -1045,7 +1060,7 @@ export function TopBar({
                                 onChange={(e) => updateMember(idx, { api_key_id: e.target.value || null })}
                                 className="h-9 min-w-0 flex-1 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2 text-xs text-[#141413] outline-none focus:border-[#cc785c]"
                               >
-                                <option value="">Env kullan</option>
+                                <option value="">{t('topbar.useEnvOption')}</option>
                                 {apiKeys.map((k) => (
                                   <option key={k.id} value={k.id}>
                                     {k.label} ({k.masked})
@@ -1056,7 +1071,7 @@ export function TopBar({
                                 type="button"
                                 onClick={() => setKeyFormIdx(keyFormIdx === idx ? null : idx)}
                                 className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#cc785c]/40 bg-[#f7e9e3] px-2.5 text-[10px] font-medium text-[#8c432b]"
-                                title="Yeni API anahtarı kaydet"
+                                title={t('topbar.saveNewKeyTitle')}
                               >
                                 <KeyRound className="h-3 w-3" />+
                               </button>
@@ -1068,18 +1083,18 @@ export function TopBar({
                           <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#cc785c]/30 bg-[#faf9f5] p-3">
                             <div className="min-w-[140px] flex-1">
                               <label className="mb-1 block text-[10px] font-medium text-[#6c6a64]">
-                                Anahtar Etiketi
+                                {t('topbar.keyLabelField')}
                               </label>
                               <input
                                 value={newKeyLabel}
                                 onChange={(e) => setNewKeyLabel(e.target.value)}
-                                placeholder="Örn: OpenRouter Kişisel"
+                                placeholder={t('topbar.keyLabelPlaceholder')}
                                 className="h-8 w-full rounded border border-[#e6dfd8] bg-[#fcfbf8] px-2 text-xs text-[#141413] outline-none focus:border-[#cc785c]"
                               />
                             </div>
                             <div className="min-w-[180px] flex-[2]">
                               <label className="mb-1 block text-[10px] font-medium text-[#6c6a64]">
-                                Gizli Anahtar (maskeli saklanır)
+                                {t('topbar.secretKeyLabel')}
                               </label>
                               <input
                                 type="password"
@@ -1095,7 +1110,7 @@ export function TopBar({
                               onClick={() => handleSaveNewApiKey(idx)}
                               className="h-8 rounded bg-[#cc785c] px-3 text-[11px] font-medium text-white disabled:opacity-50"
                             >
-                              {savingKey ? 'Kaydediliyor...' : 'Anahtarı Kaydet'}
+                              {savingKey ? t('topbar.saving') : t('topbar.saveKeyBtn')}
                             </button>
                           </div>
                         )}
@@ -1128,7 +1143,7 @@ export function TopBar({
               {apiKeys.length > 0 && (
                 <div className="rounded-xl border border-[#e6dfd8] bg-[#faf9f5] p-3">
                   <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.12em] text-[#6c6a64]">
-                    Kayıtlı API Anahtarları (maskeli)
+                    {t('topbar.savedKeysTitle')}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {apiKeys.map((k) => (
@@ -1149,7 +1164,7 @@ export function TopBar({
                             )
                           }}
                           className="text-[#9c2f2f] hover:opacity-80"
-                          title="Anahtarı sil"
+                          title={t('topbar.deleteKeyTitle')}
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -1163,19 +1178,19 @@ export function TopBar({
                 <div className="space-y-2 rounded-xl border border-[#2d7a6c]/35 bg-[#e5f1ee]/50 p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-medium text-[#1f5c51]">
-                      Sistemde Bulunan CLI Araçları ({discoveredClis.length})
+                      {t('topbar.discoveredClisTitle', { count: discoveredClis.length })}
                     </span>
                     <button
                       type="button"
                       onClick={() => setDiscoveredClis(null)}
                       className="text-[10px] font-medium text-[#1f5c51] underline"
                     >
-                      Kapat
+                      {t('app.close')}
                     </button>
                   </div>
                   {discoveredClis.length === 0 ? (
                     <p className="text-[11px] text-[#6c6a64]">
-                      PATH veya standart klasörlerde desteklenen CLI bulunamadı. Manuel olarak &ldquo;+ CLI Ekle&rdquo; ile ekleyebilirsiniz.
+                      {t('topbar.noClisFound')}
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1185,11 +1200,24 @@ export function TopBar({
                           className="flex flex-col justify-between gap-2 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] p-2.5 text-[11px]"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <span className="font-semibold text-[#141413]">{cli.name}</span>
-                              <span className="rounded bg-[#efe9de] px-1.5 py-0.5 font-mono text-[9px] text-[#3d3d3a]">
-                                {providerShortLabel(cli.suggested_provider)}
-                              </span>
+                              <div className="flex items-center gap-1">
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                                    cli.read_only_verified
+                                      ? 'bg-[#e6f3e9] text-[#286336]'
+                                      : 'bg-[#f6ead9] text-[#8c5718]'
+                                  }`}
+                                >
+                                  {cli.read_only_verified
+                                    ? t('topbar.readOnlyVerified')
+                                    : t('topbar.verifyReadOnlyFlag')}
+                                </span>
+                                <span className="rounded bg-[#efe9de] px-1.5 py-0.5 font-mono text-[9px] text-[#3d3d3a]">
+                                  {providerShortLabel(cli.suggested_provider)}
+                                </span>
+                              </div>
                             </div>
                             <p className="mt-0.5 text-[10px] text-[#6c6a64]">{cli.description}</p>
                             <p className="mt-1 truncate font-mono text-[9px] text-[#8e8b82]" title={cli.binary_path}>
@@ -1202,7 +1230,7 @@ export function TopBar({
                             className="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-[#2d7a6c]/40 bg-[#e5f1ee] px-2 text-[10px] font-medium text-[#1f5c51] hover:bg-[#d5e9e4]"
                           >
                             <Plus className="h-3 w-3" />
-                            Seç &amp; Ekle
+                            {t('topbar.selectAndAdd')}
                           </button>
                         </div>
                       ))}
@@ -1227,7 +1255,7 @@ export function TopBar({
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#2d7a6c]/40 bg-[#e5f1ee] px-3 text-xs font-medium text-[#1f5c51] hover:bg-[#d5e9e4] disabled:opacity-50"
                 >
                   <Search className="h-3.5 w-3.5" />
-                  {discoveringClis ? 'Taranıyor...' : "Yüklü CLI'leri Tara"}
+                  {discoveringClis ? t('topbar.scanning') : t('topbar.scanClisBtn')}
                 </button>
                 <button
                   type="button"
@@ -1235,7 +1263,7 @@ export function TopBar({
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-3 text-xs font-medium text-[#141413] hover:bg-[#efe9de]"
                 >
                   <Terminal className="h-3.5 w-3.5 text-[#cc785c]" />
-                  + CLI Ekle
+                  {t('topbar.addCliBtn')}
                 </button>
                 <button
                   type="button"
@@ -1243,7 +1271,7 @@ export function TopBar({
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-3 text-xs font-medium text-[#141413] hover:bg-[#efe9de]"
                 >
                   <KeyRound className="h-3.5 w-3.5 text-[#2d7a6c]" />
-                  + API Modeli Ekle
+                  {t('topbar.addApiBtn')}
                 </button>
               </div>
               <div className="flex gap-2">
@@ -1252,7 +1280,7 @@ export function TopBar({
                   onClick={() => setShowTeamModal(false)}
                   className="h-9 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-4 text-xs font-medium text-[#141413] active:bg-[#efe9de]"
                 >
-                  İptal
+                  {t('topbar.cancel')}
                 </button>
                 <button
                   type="button"
@@ -1260,7 +1288,7 @@ export function TopBar({
                   onClick={handleSaveTeam}
                   className="h-9 rounded-lg bg-[#cc785c] px-5 text-xs font-medium text-white active:bg-[#a9583e] disabled:opacity-50"
                 >
-                  {savingTeam ? 'Kaydediliyor...' : 'Kaydet'}
+                  {savingTeam ? t('topbar.saving') : t('topbar.saveTeam')}
                 </button>
               </div>
             </div>

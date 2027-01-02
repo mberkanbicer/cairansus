@@ -46,18 +46,44 @@ def get_active_team(team: list[AgentPersona]) -> list[AgentPersona]:
     return [p for p in team if p.enabled]
 
 
+def _get_env(primary: str, legacy: str) -> str | None:
+    """Read CAIRENSUS_* env var first, falling back to legacy CONSENSUS_*."""
+    val = os.environ.get(primary)
+    if val is not None and val.strip():
+        return val.strip()
+    legacy_val = os.environ.get(legacy)
+    if legacy_val is not None and legacy_val.strip():
+        return legacy_val.strip()
+    return None
+
+
 DEFAULT_TEAM: list[AgentPersona] = [
-    AgentPersona(codename="Atlas", provider="claude", model="claude-opus-5-6", effort="medium"),
-    AgentPersona(codename="Nova", provider="codex", model="gpt-6.3-astra", effort="medium"),
-    AgentPersona(codename="Orion", provider="agy", model="gemini-4-neon-medium", effort="medium"),
+    AgentPersona(
+        codename="Atlas",
+        provider="claude",
+        model=_get_env("CAIRENSUS_DEFAULT_CLAUDE_MODEL", "CONSENSUS_DEFAULT_CLAUDE_MODEL") or "claude-opus-5-6",
+        effort="medium",
+    ),
+    AgentPersona(
+        codename="Nova",
+        provider="codex",
+        model=_get_env("CAIRENSUS_DEFAULT_CODEX_MODEL", "CONSENSUS_DEFAULT_CODEX_MODEL") or "gpt-6.3-astra",
+        effort="medium",
+    ),
+    AgentPersona(
+        codename="Orion",
+        provider="agy",
+        model=_get_env("CAIRENSUS_DEFAULT_AGY_MODEL", "CONSENSUS_DEFAULT_AGY_MODEL") or "gemini-4-neon-medium",
+        effort="medium",
+    ),
 ]
 
 
 def get_default_db_path() -> Path:
     """Return the persistent SQLite DB path for standalone and dev runs."""
-    override = os.environ.get("CONSENSUS_DB_PATH")
-    if override and override.strip():
-        return Path(override.strip()).expanduser().resolve()
+    override = _get_env("CAIRENSUS_DB_PATH", "CONSENSUS_DB_PATH")
+    if override:
+        return Path(override).expanduser().resolve()
     if sys.platform == "win32":
         local_app_data = os.environ.get("LOCALAPPDATA")
         if local_app_data:
@@ -69,8 +95,14 @@ def _resolve_binary(
     env_var: str,
     which_names: list[str],
     fallbacks: list[Path],
+    *,
+    primary_env_var: str | None = None,
 ) -> str | None:
-    override = os.environ.get(env_var)
+    override = (
+        _get_env(primary_env_var, env_var)
+        if primary_env_var
+        else os.environ.get(env_var)
+    )
     if override:
         override_path = Path(override)
         if override_path.exists():
@@ -96,6 +128,7 @@ def find_claude_bin() -> str | None:
     """Locate the Claude Code CLI binary."""
     return _resolve_binary(
         env_var="CONSENSUS_CLAUDE_BIN",
+        primary_env_var="CAIRENSUS_CLAUDE_BIN",
         which_names=["claude"],
         fallbacks=[Path.home() / ".local" / "bin" / "claude.exe"],
     )
@@ -105,6 +138,7 @@ def find_codex_bin() -> str | None:
     """Locate the OpenAI Codex CLI binary (preferring .cmd over .ps1 on Windows)."""
     return _resolve_binary(
         env_var="CONSENSUS_CODEX_BIN",
+        primary_env_var="CAIRENSUS_CODEX_BIN",
         which_names=["codex.cmd", "codex"],
         fallbacks=[
             Path.home() / "AppData" / "Roaming" / "npm" / "codex.cmd",
@@ -117,6 +151,7 @@ def find_agy_bin() -> str | None:
     """Locate the Antigravity CLI binary."""
     return _resolve_binary(
         env_var="CONSENSUS_AGY_BIN",
+        primary_env_var="CAIRENSUS_AGY_BIN",
         which_names=["agy"],
         fallbacks=[Path.home() / ".gemini" / "bin" / "agy.exe"],
     )

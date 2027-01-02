@@ -221,6 +221,6 @@ async def test_export_bundle_and_reset_quota_baseline_endpoints(tmp_path: Path) 
             assert json_bundle.status_code == 200
             payload = json_bundle.json()
             assert payload["session"]["id"] == sid
-            assert len(payload["entries"]) == 11  # 3 agents * 3 rounds + 2 peer sign-off entries
+            assert len(payload["entries"]) == 12  # 3 agents * 3 rounds + 1 synthesis + 2 peer sign-off entries
             assert payload["analysis_report"] is not None
             assert "telemetry" in payload

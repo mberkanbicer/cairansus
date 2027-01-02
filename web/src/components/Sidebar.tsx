@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, FolderGit2, HelpCircle, Minus, Search, Trash2, X } from 'lucide-react'
 import type { ConsensusMatrix, SessionDetail, SessionSummary } from '../types'
-import { statusLabel } from '../api'
+import { statusColor } from '../api'
 import { useI18n } from '../i18n'
 
 interface SidebarProps {
@@ -14,12 +14,20 @@ interface SidebarProps {
   onDelete: (id: string) => void
 }
 
-function StanceIcon({ stance }: { stance: string }) {
+function StanceIcon({
+  stance,
+  ownerTitle,
+  pendingTitle,
+}: {
+  stance: string
+  ownerTitle: string
+  pendingTitle: string
+}) {
   switch (stance) {
     case 'OWNER':
       return (
         <span
-          title="Sahip"
+          title={ownerTitle}
           className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#e8e0d2] text-[10px] font-bold text-[#252523]"
         >
           ●
@@ -59,7 +67,7 @@ function StanceIcon({ stance }: { stance: string }) {
     default:
       return (
         <span
-          title="Bekliyor"
+          title={pendingTitle}
           className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#efe9de] text-[#8e8b82]"
         >
           <HelpCircle className="h-3 w-3" />
@@ -83,6 +91,7 @@ function MatrixSection({
   emptyText: string
   consensusText: string
 }) {
+  const { t } = useI18n()
   if (!matrix.rows.length) {
     return (
       <div className="rounded-xl border border-dashed border-[#d9cfc2] bg-[#faf9f5]/60 p-3 text-center text-[11px] text-[#8e8b82]">
@@ -90,6 +99,11 @@ function MatrixSection({
       </div>
     )
   }
+
+  const activeSet =
+    matrix.active_codenames && matrix.active_codenames.length > 0
+      ? new Set(matrix.active_codenames)
+      : null
 
   return (
     <div className="space-y-2">
@@ -104,11 +118,18 @@ function MatrixSection({
           <thead className="border-b border-[#e6dfd8] bg-[#efe9de]/70 text-[#3d3d3a]">
             <tr>
               <th className="px-2.5 py-1.5 font-medium">ID</th>
-              {matrix.codenames.map((cn) => (
-                <th key={cn} className="px-1.5 py-1.5 text-center font-medium">
-                  {cn.slice(0, 5)}
-                </th>
-              ))}
+              {matrix.codenames.map((cn) => {
+                const isPassive = activeSet !== null && !activeSet.has(cn)
+                return (
+                  <th
+                    key={cn}
+                    className={`px-1.5 py-1.5 text-center font-medium ${isPassive ? 'opacity-45 line-through' : ''}`}
+                    title={isPassive ? t('topbar.passiveTooltip', { name: cn }) : cn}
+                  >
+                    {cn.slice(0, 5)}
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#ebe6df]">
@@ -117,18 +138,28 @@ function MatrixSection({
               return (
                 <tr
                   key={row.id}
-                  title={`${row.title} (Filtrelemek için tıklayın)`}
+                  title={t('sidebar.clickToFilter', { title: row.title })}
                   onClick={() => onSelectItem?.(row.id)}
                   className={`transition ${onSelectItem ? 'cursor-pointer' : ''} ${
                     isSelected ? 'bg-[#f7e9e3]' : 'hover:bg-[#f5f0e8]'
                   }`}
                 >
                   <td className="px-2.5 py-1.5 font-mono text-[10px] text-[#252523]">{row.id}</td>
-                  {matrix.codenames.map((cn) => (
-                    <td key={cn} className="px-1.5 py-1.5 text-center">
-                      <StanceIcon stance={row.stances[cn] ?? 'PENDING'} />
-                    </td>
-                  ))}
+                  {matrix.codenames.map((cn) => {
+                    const isPassive = activeSet !== null && !activeSet.has(cn)
+                    return (
+                      <td
+                        key={cn}
+                        className={`px-1.5 py-1.5 text-center ${isPassive ? 'opacity-40' : ''}`}
+                      >
+                        <StanceIcon
+                          stance={row.stances[cn] ?? 'PENDING'}
+                          ownerTitle={t('sidebar.ownerTitle')}
+                          pendingTitle={t('sidebar.pendingTitle')}
+                        />
+                      </td>
+                    )
+                  })}
                 </tr>
               )
             })}
@@ -196,7 +227,9 @@ export function Sidebar({
           <div className="space-y-2">
             {filteredSessions.map((s) => {
               const active = s.id === selectedId
-              const badge = statusLabel(s.status)
+              const badgeColor = statusColor(s.status)
+              const statusKey = `status.${s.status}`
+              const statusText = t(statusKey) !== statusKey ? t(statusKey) : s.status
               const confirming = confirmDeleteId === s.id
               return (
                 <div
@@ -262,8 +295,8 @@ export function Sidebar({
                         : t('sidebar.phase3')}{' '}
                       · {t('sidebar.roundShort', { round: s.current_round })}
                     </span>
-                    <span className={`rounded-full px-2 py-0.5 font-medium ${badge.color}`}>
-                      {t(`status.${s.status}`) !== `status.${s.status}` ? t(`status.${s.status}`) : badge.label}
+                    <span className={`rounded-full px-2 py-0.5 font-medium ${badgeColor}`}>
+                      {statusText}
                     </span>
                   </div>
                 </div>

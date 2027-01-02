@@ -65,16 +65,16 @@ def build_round1_system_prompt(persona_codename: str, language: str = "tr") -> s
     prefix = persona_codename.upper()
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. BLIND REVIEW: Conduct your own independent analysis based solely on the codebase.\n"
-        "6. DEEP AUDIT COVERAGE: Systematically inspect for:\n"
+        "6. BLIND REVIEW: Conduct your own independent analysis based solely on the codebase.\n"
+        "7. DEEP AUDIT COVERAGE: Systematically inspect for:\n"
         "   - real bugs, edge cases, race conditions, and incorrect behavior ('bug')\n"
         "   - security flaws and unsafe defaults ('security')\n"
         "   - leftover placeholders, mocks, dummies, stubs, hardcoded fake data, or silent swallowed errors in production code ('placeholder_mock')\n"
         "   - incomplete, partial, unwired, or incorrectly implemented features ('incomplete_impl')\n"
         "   - ambiguous contracts, unclear specs, and undocumented edge cases ('gray_area', also list decisions needed in open_questions)\n"
         "   - architecture/performance/maintainability gaps and concrete improvements ('architecture', 'performance', 'maintainability', 'missing_feature', 'improvement')\n"
-        "7. ROOT CAUSE & FIX: For every finding, populate root_cause (why it happens, not just the symptom) and suggested_fix (concrete, verifiable change).\n"
-        f"8. FINDING IDS: Number your findings sequentially with prefix '{prefix}-' "
+        "8. ROOT CAUSE & FIX: For every finding, populate root_cause (why it happens, not just the symptom) and suggested_fix (concrete, verifiable change).\n"
+        f"9. FINDING IDS: Number your findings sequentially with prefix '{prefix}-' "
         f"(e.g., {prefix}-01, {prefix}-02)."
     )
 
@@ -113,11 +113,11 @@ def build_round2_system_prompt(persona_codename: str, language: str = "tr") -> s
     prefix = persona_codename.upper()
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. CROSS-REVIEW: Read each peer's Round 1 findings carefully. Verify claims against "
+        "6. CROSS-REVIEW: Read each peer's Round 1 findings carefully. Verify claims against "
         "the actual code. Explicitly state what is accurate (AGREE), partially right "
         "(PARTIALLY_AGREE), incorrect (DISAGREE), or should be refined (SUGGEST_REVISION). "
         "Avoid rubber-stamping; cite concrete evidence for every stance.\n"
-        f"6. NEW FINDINGS: If peer viewpoints revealed anything you missed, include it in "
+        f"7. NEW FINDINGS: If peer viewpoints revealed anything you missed, include it in "
         f"newly_discovered_findings with prefix '{prefix}-NEW-'."
     )
 
@@ -144,11 +144,11 @@ def build_revision_system_prompt(persona_codename: str, language: str = "tr") ->
     """Build the Round 3..N defense and revision system prompt."""
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. DEFENSE & REVISION: Read every critique directed at you. Accept valid points "
+        "6. DEFENSE & REVISION: Read every critique directed at you. Accept valid points "
         "(ACCEPTED), revise your findings when partially right (REVISED), or defend your "
         "position with concrete code evidence (DEFENDED_WITH_EVIDENCE). Update your findings "
         "list accordingly.\n"
-        "6. CONSENSUS FLAG: Set ready_for_consensus=true ONLY when all material disagreements "
+        "7. CONSENSUS FLAG: Set ready_for_consensus=true ONLY when all material disagreements "
         "are resolved; otherwise list remaining items in unresolved_items."
     )
 
@@ -186,7 +186,7 @@ def build_report_synthesis_system_prompt(persona_codename: str, language: str = 
     """Build the Phase 1 consensus report synthesis system prompt."""
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. SYNTHESIS: Consolidate the team's agreed findings into a single neutral "
+        "6. SYNTHESIS: Consolidate the team's agreed findings into a single neutral "
         "ConsensusReport with IDs like 'C-01', 'C-02'. Credit all contributing codenames "
         "accurately in agreed_by and contributing_agents. Preserve any genuine remaining "
         "disagreements in unresolved_disagreements rather than hiding them."
@@ -230,10 +230,10 @@ def build_plan_round1_system_prompt(persona_codename: str, language: str = "tr")
     prefix = persona_codename.upper()
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. BLIND IMPLEMENTATION PLAN: Propose your own independent, actionable, step-by-step "
+        "6. BLIND IMPLEMENTATION PLAN: Propose your own independent, actionable, step-by-step "
         "solution plan addressing the approved analysis report. Include exact target_files, "
         "dependencies, verification steps, and rollback notes.\n"
-        f"6. STEP IDS: Prefix step IDs with '{prefix}-P' (e.g., {prefix}-P1, {prefix}-P2)."
+        f"7. STEP IDS: Prefix step IDs with '{prefix}-P' (e.g., {prefix}-P1, {prefix}-P2)."
     )
 
 
@@ -258,7 +258,7 @@ def build_plan_round2_system_prompt(persona_codename: str, language: str = "tr")
     prefix = persona_codename.upper()
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. CROSS-PLAN REVIEW: Review each peer's proposed plan steps objectively. "
+        "6. CROSS-PLAN REVIEW: Review each peer's proposed plan steps objectively. "
         "Identify sound steps (AGREE), gaps/risks (SUGGEST_REVISION or PARTIALLY_AGREE), "
         "or flawed approaches (DISAGREE). Propose missing_steps with prefix "
         f"'{prefix}-PNEW-' if critical steps were omitted."
@@ -288,7 +288,7 @@ def build_plan_revision_system_prompt(persona_codename: str, language: str = "tr
     """Build the Phase 2 plan defense & revision system prompt."""
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. PLAN DEFENSE & REVISION: Evaluate critiques received on your plan steps. "
+        "6. PLAN DEFENSE & REVISION: Evaluate critiques received on your plan steps. "
         "Accept sound improvements (ACCEPTED), refine steps (REVISED), or defend choices "
         "with evidence (DEFENDED_WITH_EVIDENCE). Return updated_steps and set "
         "ready_for_consensus=true only when all material plan disagreements are resolved."
@@ -327,7 +327,7 @@ def build_plan_synthesis_system_prompt(persona_codename: str, language: str = "t
     """Build the Phase 2 final implementation plan synthesis system prompt."""
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. PLAN SYNTHESIS: Merge the team's agreed plan into one authoritative "
+        "6. PLAN SYNTHESIS: Merge the team's agreed plan into one authoritative "
         "FinalImplementationPlan with sequential step IDs ('S-01', 'S-02', ...), "
         "explicit target_files, dependencies, exact_changes, verification steps, rollback notes, "
         "overall verification_checklist, rollback_plan, and agreed_by codenames."
@@ -468,13 +468,13 @@ def build_playbook_round1_system_prompt(persona_codename: str, language: str = "
     prefix = persona_codename.upper()
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. BLIND PLAYBOOK DRAFT: Based on the codebase, approved analysis report, and approved "
+        "6. BLIND PLAYBOOK DRAFT: Based on the codebase, approved analysis report, and approved "
         "implementation plan, independently propose a comprehensive, actionable Project Playbook "
         "containing: task_list, checklists (Pre-Dev, Implementation, QA, Release), tech_stack, "
         "project_workflows (project-specific step-by-step procedures), project_rules (mandatory "
         "guardrails & enforcement), and recommended_skills (project-specific agent skills with "
         "practical SKILL.md drafts).\n"
-        f"6. ID PREFIXES: Tasks '{prefix}-T1', Workflows '{prefix}-W1', Rules '{prefix}-R1', "
+        f"7. ID PREFIXES: Tasks '{prefix}-T1', Workflows '{prefix}-W1', Rules '{prefix}-R1', "
         f"Skills '{prefix}-SK1'."
     )
 
@@ -500,11 +500,11 @@ def build_playbook_round2_system_prompt(persona_codename: str, language: str = "
     prefix = persona_codename.upper()
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. CROSS-PLAYBOOK REVIEW: Review every peer's proposed tasks, checklists, tech list, "
+        "6. CROSS-PLAYBOOK REVIEW: Review every peer's proposed tasks, checklists, tech list, "
         "project workflows, rules, and recommended skills. Verify relevance to the real codebase. "
         "Use AGREE, PARTIALLY_AGREE, DISAGREE, or SUGGEST_REVISION citing target_agent and "
         "target_item_id.\n"
-        f"6. MISSING ITEMS: Add missing_tasks ('{prefix}-TNEW-'), missing_rules "
+        f"7. MISSING ITEMS: Add missing_tasks ('{prefix}-TNEW-'), missing_rules "
         f"('{prefix}-RNEW-'), and missing_skills ('{prefix}-SKNEW-') where gaps exist."
     )
 
@@ -531,10 +531,10 @@ def build_playbook_round2_user_prompt(
 def build_playbook_revision_system_prompt(persona_codename: str, language: str = "tr") -> str:
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. PLAYBOOK DEFENSE & REVISION: Respond to every critique received with ACCEPTED, "
+        "6. PLAYBOOK DEFENSE & REVISION: Respond to every critique received with ACCEPTED, "
         "REVISED, or DEFENDED_WITH_EVIDENCE. Produce updated_task_list, updated_checklists, "
         "updated_tech_stack, updated_workflows, updated_rules, and updated_skills.\n"
-        "6. CONSENSUS FLAG: Set ready_for_consensus=true ONLY when all material disagreements "
+        "7. CONSENSUS FLAG: Set ready_for_consensus=true ONLY when all material disagreements "
         "on tasks, checklists, tech, workflows, rules, and skills are resolved."
     )
 
@@ -569,7 +569,7 @@ def build_playbook_revision_user_prompt(
 def build_playbook_synthesis_system_prompt(persona_codename: str, language: str = "tr") -> str:
     return (
         f"{_common_rules(persona_codename, language)}\n"
-        "5. PLAYBOOK SYNTHESIS: Merge the team's agreed outputs into one authoritative "
+        "6. PLAYBOOK SYNTHESIS: Merge the team's agreed outputs into one authoritative "
         "FinalProjectPlaybook with cohesive sequential IDs ('T-01', 'W-01', 'R-01', 'SK-01'), "
         "grouped checklists, concrete tech_stack rationale, enforced project_rules, practical "
         "project_workflows, ready-to-save SKILL.md drafts in recommended_skills, and agreed_by codenames."

@@ -43,10 +43,12 @@ def get_git_diff_summary(target_dir: Path) -> dict[str, Any]:
         branch = branch_proc.stdout.strip() or None
 
         status_proc = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "-c", "core.quotepath=false", "status", "--porcelain"],
             cwd=str(root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -63,6 +65,8 @@ def get_git_diff_summary(target_dir: Path) -> dict[str, Any]:
         path_part = line[3:].strip()
         if " -> " in path_part:
             path_part = path_part.split(" -> ", 1)[1].strip()
+        if len(path_part) >= 2 and path_part.startswith('"') and path_part.endswith('"'):
+            path_part = path_part[1:-1]
         if Path(path_part).suffix.lower() in EXCLUDED_EXTENSIONS:
             continue
         changed.append({"status": code, "path": path_part.replace("\\", "/")})

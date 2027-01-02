@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -16,7 +17,9 @@ _BINARY_EXTS = frozenset({
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".svg",
     ".woff", ".woff2", ".ttf", ".eot", ".otf",
     ".pdf", ".zip", ".tar", ".gz", ".7z", ".exe", ".dll", ".so", ".dylib",
-    ".db", ".sqlite", ".sqlite3", ".pyc", ".pyo", ".lock", ".map",
+    ".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm",
+    ".sqlite-wal", ".sqlite-shm", ".sqlite3-wal", ".sqlite3-shm",
+    ".pyc", ".pyo", ".lock", ".map",
 })
 
 _EXCLUDED_DATA_EXTS = frozenset({".log", ".jsonl", ".ndjson", ".csv", ".tsv"})
@@ -66,8 +69,12 @@ def _is_test_file(rel_path: str) -> bool:
     return False
 
 
-def prescan_repository(target_dir: Path, max_leads: int = 50) -> dict[str, Any]:
-    """Scan non-markdown source files read-only and emit objective static audit leads."""
+def prescan_repository(
+    target_dir: Path,
+    max_leads: int = 50,
+    extra_dirs: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Scan non-markdown source files read-only (with pruned os.walk) and emit static audit leads."""
     root = target_dir.resolve()
     if not root.is_dir():
         return {
@@ -78,62 +85,87 @@ def prescan_repository(target_dir: Path, max_leads: int = 50) -> dict[str, Any]:
             "leads": [],
         }
 
+    scan_roots: list[tuple[Path, str | None]] = [(root, None)]
+    for raw_extra in extra_dirs or []:
+        try:
+            extra_resolved = raw_extra.resolve()
+        except OSError:
+            continue
+        if extra_resolved.is_dir() and not extra_resolved.is_relative_to(root):
+            scan_roots.append((extra_resolved, extra_resolved.name))
+
     ext_counts: Counter[str] = Counter()
     summary_counts: Counter[str] = Counter({k: 0 for k, _, _ in _LEAD_PATTERNS})
     leads: list[dict[str, Any]] = []
+    seen_files: set[Path] = set()
     total_files = 0
     truncated = False
 
-    for entry in sorted(root.rglob("*")):
-        if not entry.is_file():
-            continue
-        try:
-            rel_path = entry.resolve().relative_to(root)
-        except ValueError:
-            continue
-        if any(part in IGNORED_DIRS for part in rel_path.parts):
-            continue
-        suffix = entry.suffix.lower()
-        if suffix in EXCLUDED_EXTENSIONS or suffix in _BINARY_EXTS or suffix in _EXCLUDED_DATA_EXTS:
-            continue
-
-        total_files += 1
-        if total_files > MAX_SCANNED_FILES:
-            truncated = True
-            total_files = MAX_SCANNED_FILES
+    for base_root, prefix in scan_roots:
+        if truncated:
             break
-
-        ext_counts[suffix or "(no-ext)"] += 1
-
-        if suffix in _NO_LEAD_SCAN_EXTS:
-            continue
-
-        try:
-            if entry.stat().st_size > MAX_FILE_BYTES:
-                continue
-            content = entry.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-
-        rel_str = rel_path.as_posix()
-        is_test = _is_test_file(rel_str)
-        lines = content.splitlines()
-        for lineno, line in enumerate(lines, start=1):
-            for kind, pattern, skip_tests in _LEAD_PATTERNS:
-                if skip_tests and is_test:
+        for dirpath, dirnames, filenames in os.walk(base_root):
+            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+            cur = Path(dirpath)
+            for fname in sorted(filenames):
+                entry = cur / fname
+                try:
+                    resolved = entry.resolve()
+                    rel_path = resolved.relative_to(base_root)
+                except (OSError, ValueError):
                     continue
-                if kind == "placeholder_mock" and _UI_PLACEHOLDER_ATTR_RE.search(line):
+                if resolved in seen_files:
                     continue
-                if pattern.search(line):
-                    summary_counts[kind] += 1
-                    if len(leads) < max_leads:
-                        leads.append({
-                            "kind": kind,
-                            "file_path": rel_str,
-                            "line": lineno,
-                            "snippet": line.strip()[:140],
-                        })
+                seen_files.add(resolved)
+                suffix = resolved.suffix.lower()
+                if (
+                    suffix in EXCLUDED_EXTENSIONS
+                    or suffix in _BINARY_EXTS
+                    or suffix in _EXCLUDED_DATA_EXTS
+                ):
+                    continue
+
+                total_files += 1
+                if total_files > MAX_SCANNED_FILES:
+                    truncated = True
+                    total_files = MAX_SCANNED_FILES
                     break
+
+                ext_counts[suffix or "(no-ext)"] += 1
+
+                if suffix in _NO_LEAD_SCAN_EXTS:
+                    continue
+
+                try:
+                    if resolved.stat().st_size > MAX_FILE_BYTES:
+                        continue
+                    content = resolved.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+
+                rel_str = (
+                    f"{prefix}/{rel_path.as_posix()}" if prefix else rel_path.as_posix()
+                )
+                is_test = _is_test_file(rel_str)
+                lines = content.splitlines()
+                for lineno, line in enumerate(lines, start=1):
+                    for kind, pattern, skip_tests in _LEAD_PATTERNS:
+                        if skip_tests and is_test:
+                            continue
+                        if kind == "placeholder_mock" and _UI_PLACEHOLDER_ATTR_RE.search(line):
+                            continue
+                        if pattern.search(line):
+                            summary_counts[kind] += 1
+                            if len(leads) < max_leads:
+                                leads.append({
+                                    "kind": kind,
+                                    "file_path": rel_str,
+                                    "line": lineno,
+                                    "snippet": line.strip()[:140],
+                                })
+                            break
+            if truncated:
+                break
 
     top_languages = dict(ext_counts.most_common(10))
     return {

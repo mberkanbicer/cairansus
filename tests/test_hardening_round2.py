@@ -81,16 +81,21 @@ async def test_agy_retries_once_on_empty_success_response(tmp_path: Path) -> Non
 
     provider = AgyCliProvider(binary_path="mock_agy")
     persona = AgentPersona(codename="Orion", provider="agy", model="gemini-4-neon-medium")
+    db = BlackboardDB(tmp_path / "agy_retry.db")
+    await db.init()
+    orch = ConsensusOrchestrator(db=db, event_bus=SessionEventBus())
     with patch("consensus.providers.agy.run_subprocess_streaming", side_effect=_fake_streaming):
-        res = await provider.run(
+        res = await orch._run_provider_with_retry(
+            provider,
             RunRequest(
                 persona=persona,
                 target_dir=tmp_path,
                 system_prompt="sys",
                 user_prompt="usr",
                 output_schema=SynthesisSignoffOutput,
-            )
+            ),
         )
+    # Single centralized orchestrator retry: exactly 2 total subprocess runs (never 4x double retry!)
     assert calls == 2
     assert res.success is True
     assert res.parsed_output is not None

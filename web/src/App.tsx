@@ -193,7 +193,8 @@ export function App() {
                 (item) =>
                   item.codename !== state.codename &&
                   item.round_number === state.round_number &&
-                  item.phase === state.phase
+                  item.phase === state.phase &&
+                  item.round_type === state.round_type
               )
               return [...filtered, state]
             })
@@ -226,9 +227,13 @@ export function App() {
         } else if (msg.type === 'agent_completed' || msg.type === 'agent_failed') {
           const state = msg.data?.live_state as LiveAgentState | undefined
           if (state) {
-            setLiveAgents((prev) =>
-              prev.map((item) => (item.codename === state.codename ? state : item))
-            )
+            setLiveAgents((prev) => {
+              const exists = prev.some((item) => item.codename === state.codename)
+              if (exists) {
+                return prev.map((item) => (item.codename === state.codename ? state : item))
+              }
+              return [...prev, state]
+            })
           }
           refreshDetail(selectedId).catch(() => {})
         } else if (
@@ -250,7 +255,7 @@ export function App() {
             )
           }
         } else if (msg.type === 'error') {
-          setBanner(msg.data?.message ?? 'İşlem sırasında hata oluştu.')
+          setBanner(msg.data?.message ?? t('app.errorFallback'))
           refreshDetail(selectedId).catch(() => {})
         }
       } catch {
@@ -260,7 +265,7 @@ export function App() {
     return () => {
       es.close()
     }
-  }, [selectedId, refreshDetail, refreshSessions])
+  }, [selectedId, refreshDetail, refreshSessions, t])
 
   const handleLogin = async (provider: ProviderKind) => {
     try {
@@ -414,7 +419,7 @@ export function App() {
     label: string,
     description: string
   ) => {
-    await handleAddNote(`[Karar · ${topicId}] "${label}" alternatifi seçildi: ${description}`)
+    await handleAddNote(t('app.decisionNote', { topicId, label, description }))
   }
 
   const handleToggleItem = (id: string) => {

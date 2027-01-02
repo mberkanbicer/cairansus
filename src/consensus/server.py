@@ -1,10 +1,12 @@
-"""Standalone CLI and Uvicorn entrypoint for the Consensus local server."""
+"""Standalone CLI and Uvicorn entrypoint for the Cairensus local server."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import socket
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -12,6 +14,8 @@ from pathlib import Path
 import uvicorn
 
 from consensus.config import get_default_db_path
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def _find_available_port(host: str, preferred_port: int, max_tries: int = 20) -> int:
@@ -31,11 +35,16 @@ def _find_available_port(host: str, preferred_port: int, max_tries: int = 20) ->
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        prog="consensus",
-        description="Start the standalone Consensus local web server.",
+        prog="cairensus",
+        description="Start the standalone Cairensus local web server.",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Preferred port (default: 8000)")
+    parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="Explicitly allow binding to a non-loopback host (enforces Bearer API token auth).",
+    )
     parser.add_argument(
         "--no-browser",
         action="store_true",
@@ -49,17 +58,34 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
+    is_loopback = args.host.strip().lower() in _LOOPBACK_HOSTS
+    if not is_loopback and not args.allow_remote:
+        print(
+            f"Security error: refusing to bind to non-loopback host {args.host!r} without --allow-remote.\n"
+            "Cairensus exposes local repository inspection and CLI login helpers. "
+            "Use --host 127.0.0.1 (default) or pass --allow-remote to enable Bearer token auth.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+    if not is_loopback:
+        token = os.environ.get("CAIRENSUS_API_TOKEN") or secrets.token_urlsafe(32)
+        os.environ["CAIRENSUS_API_TOKEN"] = token
+        print(f"Remote mode enabled — API Bearer Token: {token}")
+
     if args.db is not None:
-        os.environ["CONSENSUS_DB_PATH"] = str(args.db.expanduser().resolve())
+        resolved_db = str(args.db.expanduser().resolve())
+        os.environ["CAIRENSUS_DB_PATH"] = resolved_db
+        os.environ["CONSENSUS_DB_PATH"] = resolved_db
 
     port = _find_available_port(args.host, args.port)
     url = f"http://{args.host}:{port}/"
     db_path = get_default_db_path()
 
-    print(f"Consensus başlatılıyor: {url}")
-    print(f"Veritabanı (kalıcı): {db_path}")
+    print(f"Cairensus starting: {url}")
+    print(f"Database (persistent): {db_path}")
     if port != args.port:
-        print(f"Not: {args.port} portu meşguldü, {port} seçildi.")
+        print(f"Note: port {args.port} was busy, using {port}.")
 
     if not args.no_browser:
         timer = threading.Timer(1.2, webbrowser.open, args=[url])

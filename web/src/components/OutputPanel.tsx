@@ -54,15 +54,20 @@ interface OutputPanelProps {
   onToggleSessionMember?: (codename: string) => Promise<void>
 }
 
-function formatDurationShort(seconds: number | null | undefined): string {
+function formatDurationShort(
+  seconds: number | null | undefined,
+  unitS: string,
+  unitM: string,
+  unitH: string
+): string {
   const s = Math.max(0, Math.round(seconds ?? 0))
-  if (s < 60) return `${s}s`
+  if (s < 60) return `${s}${unitS}`
   const mins = Math.floor(s / 60)
   const rem = s % 60
-  if (mins < 60) return `${mins}dk ${String(rem).padStart(2, '0')}s`
+  if (mins < 60) return `${mins}${unitM} ${String(rem).padStart(2, '0')}${unitS}`
   const hrs = Math.floor(mins / 60)
   const remMins = mins % 60
-  return `${hrs}sa ${String(remMins).padStart(2, '0')}dk`
+  return `${hrs}${unitH} ${String(remMins).padStart(2, '0')}${unitM}`
 }
 
 function formatTokensShort(n: number | null | undefined): string {
@@ -119,6 +124,16 @@ export function OutputPanel({
       cancelled = true
     }
   }, [detail.session.id, detail.analysis_report?.id])
+
+  useEffect(() => {
+    if (!selectedScribe) return
+    const stillActive = detail.session.team.some(
+      (m) => m.enabled !== false && m.codename === selectedScribe
+    )
+    if (!stillActive) {
+      setSelectedScribe('')
+    }
+  }, [detail.session.team, selectedScribe])
 
   useEffect(() => {
     const nextPlanId = detail.implementation_plan?.id ?? null
@@ -275,7 +290,7 @@ export function OutputPanel({
                   </span>
                   {(detail.telemetry?.phases?.analysis?.entry_count ?? 0) > 0 && (
                     <span className="rounded-full border border-[#e6dfd8] bg-[#faf9f5] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
-                      {formatDurationShort(detail.telemetry.phases.analysis.duration_seconds)} · {formatTokensShort(detail.telemetry.phases.analysis.total_tokens)} tok
+                      {formatDurationShort(detail.telemetry.phases.analysis.duration_seconds, t('feed.unitS'), t('feed.unitM'), t('feed.unitH'))} · {formatTokensShort(detail.telemetry.phases.analysis.total_tokens)} tok
                     </span>
                   )}
                 </div>
@@ -365,7 +380,7 @@ export function OutputPanel({
                   </span>
                   {(detail.telemetry?.phases?.planning?.entry_count ?? 0) > 0 && (
                     <span className="rounded-full border border-[#e6dfd8] bg-[#faf9f5] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
-                      {formatDurationShort(detail.telemetry.phases.planning.duration_seconds)} · {formatTokensShort(detail.telemetry.phases.planning.total_tokens)} tok
+                      {formatDurationShort(detail.telemetry.phases.planning.duration_seconds, t('feed.unitS'), t('feed.unitM'), t('feed.unitH'))} · {formatTokensShort(detail.telemetry.phases.planning.total_tokens)} tok
                     </span>
                   )}
                 </div>
@@ -420,7 +435,7 @@ export function OutputPanel({
                 </span>
                 {(detail.telemetry?.phases?.playbook?.entry_count ?? 0) > 0 && (
                   <span className="rounded-full border border-[#e6dfd8] bg-[#faf9f5] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
-                    {formatDurationShort(detail.telemetry.phases.playbook.duration_seconds)} · {formatTokensShort(detail.telemetry.phases.playbook.total_tokens)} tok
+                    {formatDurationShort(detail.telemetry.phases.playbook.duration_seconds, t('feed.unitS'), t('feed.unitM'), t('feed.unitH'))} · {formatTokensShort(detail.telemetry.phases.playbook.total_tokens)} tok
                   </span>
                 )}
               </div>
@@ -478,7 +493,7 @@ export function OutputPanel({
 
             {playbookView === 'files' ? (
               <div className="space-y-3">
-                {buildPlaybookFiles(playbook.payload).map((file) => (
+                {buildPlaybookFiles(playbook.payload, t).map((file) => (
                   <div
                     key={file.filename}
                     className="overflow-hidden rounded-xl border border-[#2d2a26] bg-[#181715] text-[#faf9f5] shadow-sm"
@@ -492,7 +507,7 @@ export function OutputPanel({
                           type="button"
                           onClick={() => handleDownloadFile(file.filename, file.content)}
                           className="inline-flex items-center gap-1 rounded border border-[#3d3a35] bg-[#2a2824] px-2 py-0.5 text-[10px] font-medium text-[#e8e4dc] hover:bg-[#36332e]"
-                          title="Dosyayı indir"
+                          title={t('output.downloadFileTitle')}
                         >
                           <Download className="h-3 w-3" /> {t('output.download')}
                         </button>
@@ -503,7 +518,7 @@ export function OutputPanel({
                         >
                           {copiedKind === `file-${file.filename}` ? (
                             <>
-                              <Check className="h-3 w-3 text-[#5db872]" /> Kopyalandı
+                              <Check className="h-3 w-3 text-[#5db872]" /> {t('output.copied')}
                             </>
                           ) : (
                             <>
@@ -545,7 +560,7 @@ export function OutputPanel({
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#6c6a64]">
                 {comparison.git_diff.is_git_repo && (
                   <span>
-                    {comparison.git_diff.branch} · {comparison.git_diff.total_changed} değ.
+                    {comparison.git_diff.branch} · {t('output.changedShort', { count: comparison.git_diff.total_changed })}
                   </span>
                 )}
                 {compareOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -555,13 +570,13 @@ export function OutputPanel({
             {comparison.comparison && (
               <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
                 <span className="rounded-full bg-[#e6f3e9] px-2 py-0.5 font-medium text-[#286336]">
-                  Kapanan: {comparison.comparison.counts.resolved}
+                  {t('output.resolvedCount', { count: comparison.comparison.counts.resolved })}
                 </span>
                 <span className="rounded-full bg-[#f6ead9] px-2 py-0.5 font-medium text-[#7c4d14]">
-                  Devam Eden: {comparison.comparison.counts.persisting}
+                  {t('output.persistingCount', { count: comparison.comparison.counts.persisting })}
                 </span>
                 <span className="rounded-full bg-[#fae8e8] px-2 py-0.5 font-medium text-[#9c2f2f]">
-                  Yeni: {comparison.comparison.counts.new}
+                  {t('output.newCount', { count: comparison.comparison.counts.new })}
                 </span>
               </div>
             )}
@@ -570,7 +585,7 @@ export function OutputPanel({
               <div className="mt-2.5 space-y-2 border-t border-[#e6dfd8] pt-2 text-[10px]">
                 {comparison.git_diff.changed_files.length > 0 && (
                   <div>
-                    <div className="mb-1 font-medium text-[#6c6a64]">Değişen Kod Dosyaları</div>
+                    <div className="mb-1 font-medium text-[#6c6a64]">{t('output.changedCodeFiles')}</div>
                     <div className="max-h-24 space-y-0.5 overflow-y-auto font-mono">
                       {comparison.git_diff.changed_files.map((f, i) => (
                         <div key={i} className="truncate text-[#3d3d3a]">
@@ -584,7 +599,7 @@ export function OutputPanel({
                 {comparison.comparison && comparison.previous_session && (
                   <div className="space-y-1">
                     <div className="font-medium text-[#6c6a64]">
-                      Kıyas: {comparison.previous_session.title}
+                      {t('output.compareWith', { title: comparison.previous_session.title })}
                     </div>
                     {comparison.comparison.resolved.map((f) => (
                       <div key={`res-${f.id}`} className="text-[#286336]">
@@ -617,7 +632,7 @@ export function OutputPanel({
               </span>
               {detail.telemetry && (detail.telemetry.total_duration_seconds > 0 || detail.telemetry.total_tokens > 0) && (
                 <span className="rounded-full border border-[#e6dfd8] bg-[#f5f0e8] px-2 py-0.5 font-mono text-[10px] text-[#6c6a64]">
-                  {formatDurationShort(detail.telemetry.total_duration_seconds)} · {formatTokensShort(detail.telemetry.total_tokens)} tok
+                  {formatDurationShort(detail.telemetry.total_duration_seconds, t('feed.unitS'), t('feed.unitM'), t('feed.unitH'))} · {formatTokensShort(detail.telemetry.total_tokens)} tok
                 </span>
               )}
             </div>
@@ -673,10 +688,10 @@ export function OutputPanel({
                   onClick={() => onToggleSessionMember(m.codename)}
                   title={
                     running
-                      ? 'Ekibi değiştirmek için önce Durdur'
+                      ? t('output.stopFirstToChangeTeam')
                       : enabled
-                      ? `${m.codename} bu oturumda aktif (pasifleştirmek için tıklayın)`
-                      : `${m.codename} bu oturumda pasif (aktifleştirmek için tıklayın)`
+                      ? t('output.memberActiveTip', { name: m.codename })
+                      : t('output.memberPassiveTip', { name: m.codename })
                   }
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition disabled:opacity-50 ${
                     enabled
@@ -730,7 +745,7 @@ export function OutputPanel({
             </button>
           )}
 
-          {hasAnalysisEntries && (
+          {activePhaseEntries.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <label className="text-[10px] font-medium text-[#6c6a64]">{t('output.scribe')}</label>
@@ -783,7 +798,7 @@ export function OutputPanel({
             </div>
           )}
 
-          {hasAnalysisEntries && hasDisagreements && (
+          {activePhaseEntries.length > 0 && hasDisagreements && (
             <button
               disabled={running}
               onClick={() => onAction('resolve-disagreements')}
@@ -822,7 +837,7 @@ export function OutputPanel({
             disabled={running}
             onClick={() => onAction('restart-phase')}
             className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[#b87324]/40 bg-[#faf9f5] px-2.5 text-[11px] font-medium text-[#7c4d14] hover:bg-[#f6ead9] disabled:opacity-50"
-            title="Önceki fazları koruyarak yalnızca aktif fazı sıfırla ve baştan başlat"
+            title={t('output.restartPhaseTitle')}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             {t('output.restartPhase', {
@@ -837,7 +852,7 @@ export function OutputPanel({
               disabled={busy}
               onClick={() => onAction('restart')}
               className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 text-[11px] font-medium text-[#252523] active:bg-[#efe9de] disabled:opacity-50"
-              title="Oturum verilerini temizleyip Faz 1'i sıfırdan başlat"
+              title={t('output.restartTitle')}
             >
               <RotateCcw className="h-3.5 w-3.5 text-[#6c6a64]" />
               {t('output.restart')}
@@ -846,7 +861,7 @@ export function OutputPanel({
               disabled={busy}
               onClick={() => onAction('clear')}
               className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-[#e6dfd8] bg-[#faf9f5] px-2.5 text-[11px] font-medium text-[#6c6a64] active:bg-[#efe9de] disabled:opacity-50"
-              title="Tüm mesajları, notları ve raporları temizle"
+              title={t('output.clearTitle')}
             >
               <Eraser className="h-3.5 w-3.5" />
               {t('output.clear')}

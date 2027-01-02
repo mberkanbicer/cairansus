@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from consensus.config import find_claude_bin
+from consensus.config import AgentPersona, find_claude_bin
 from consensus.providers.base import (
     AuthStatus,
     ModelProvider,
@@ -358,7 +358,7 @@ class ClaudeCliProvider(ModelProvider):
             args.extend(["--add-dir", str(extra.resolve())])
         return build_windows_cmd(binary, args)
 
-    async def check_auth(self) -> AuthStatus:
+    async def check_auth(self, persona: AgentPersona | None = None) -> AuthStatus:
         binary = self._binary()
         if not binary:
             return AuthStatus(

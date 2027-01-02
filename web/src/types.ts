@@ -22,6 +22,7 @@ export interface DiscoveredCli {
   suggested_codename: string
   suggested_args: string[]
   suggested_model: string | null
+  read_only_verified?: boolean
   description: string
 }
 
@@ -237,6 +238,7 @@ export interface ConsensusRow {
 export interface ConsensusMatrix {
   phase: 'analysis' | 'planning' | 'playbook'
   codenames: string[]
+  active_codenames?: string[]
   rows: ConsensusRow[]
   total_items: number
   agreed_items: number

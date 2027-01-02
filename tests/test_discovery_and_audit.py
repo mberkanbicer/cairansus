@@ -32,7 +32,15 @@ def test_discover_installed_clis_returns_structured_entries() -> None:
     item = found[0]
     assert item["id"] == "aider"
     assert item["suggested_provider"] == "custom_cli"
-    assert item["suggested_args"] == ["--message", "{prompt}"]
+    assert item["suggested_args"] == [
+        "--chat-mode",
+        "ask",
+        "--no-auto-commits",
+        "--yes-always",
+        "--message",
+        "{prompt}",
+    ]
+    assert item["read_only_verified"] is True
     assert "binary_path" in item and item["binary_path"]
 
 
